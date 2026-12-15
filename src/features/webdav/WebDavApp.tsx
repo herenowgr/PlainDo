@@ -31,7 +31,8 @@ import type { DavAccount, DavTransport } from '../../sync/webdav/types.ts';
 import { CalendarHome } from '../calendar/CalendarHome.tsx';
 import { CalendarProvider, useCalendar } from '../calendar/CalendarContext.tsx';
 import { CollectionPreview } from '../inbox/PreviewApp.tsx';
-import { DesktopWelcome } from '../desktop/DesktopWelcome.tsx';
+import { DesktopSetup, DesktopSetupCalendar, DesktopSetupReset, desktopSetupPending, setDesktopSetupPending } from '../desktop/DesktopSetup.tsx';
+import type { DesktopSetupStep } from '../desktop/DesktopSetup.tsx';
 import { windowsDesktop } from '../../platform/windows.ts';
 import { ConflictDialog } from './ConflictDialog.tsx';
 import { usePullToRefresh } from './usePullToRefresh.ts';
@@ -146,6 +147,9 @@ export function WebDavApp({ provider = 'webdav', source, onLeave, onReady, onSwi
   const [showSetup, setShowSetup] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [problem, setProblem] = useState('');
+  const [desktopSetup, setDesktopSetup] = useState<{ step: DesktopSetupStep; first: boolean; prefill: boolean }>();
+  const setupOrigin = useRef<HTMLButtonElement>(null);
+  const [workspaceRun, setWorkspaceRun] = useState(0);
   const savedAccount = journal?.webdav?.account;
   // Linked files and checklists: WebDAV needs a connection to reach them; the device folder is always at hand.
   const attachments = useMemo(() => savedAccount ? davAttachments(savedAccount, !!account, folder) : undefined, [folder, savedAccount, account]);
@@ -159,9 +163,13 @@ export function WebDavApp({ provider = 'webdav', source, onLeave, onReady, onSwi
         return;
       }
       setJournal(local.value);
-      if (saved.status === 'fulfilled' && local.value?.webdav && saved.value &&
-        sameAccount(local.value.webdav.account, saved.value)) setAccount(saved.value);
+      const activeFolder = saved.status === 'fulfilled' && local.value?.webdav && saved.value &&
+        sameAccount(local.value.webdav.account, saved.value) ? saved.value : null;
+      if (activeFolder) setAccount(activeFolder);
       if (saved.status === 'rejected') setProblem(message(saved.reason));
+      if (windowsDesktop && (!local.value || desktopSetupPending())) {
+        setDesktopSetup({ step: activeFolder ? 'calendar' : 'folder', first: true, prefill: !!activeFolder });
+      }
     });
     return () => { active = false; };
   }, [store, folder]);
@@ -180,13 +188,22 @@ export function WebDavApp({ provider = 'webdav', source, onLeave, onReady, onSwi
   };
   const cancel = journal ? () => { setShowSetup(false); setSwitching(false); } : onLeave;
   const stored = (next: JournalDocument) => { setAccount(null); setJournal(next); };
-  if (!journal || showSetup || switching) return folder
+  if (!desktopSetup && (!journal || showSetup || switching)) return folder
     ? <FolderSetup store={store} journal={switching ? null : journal} replace={switching} source={journal ? undefined : source}
       initialError={switching ? '' : problem} onCancel={cancel} onConnect={connected} onStored={stored} />
     : <ConnectionForm store={store} journal={switching ? null : journal} replace={switching} source={journal ? undefined : source}
       initialError={switching ? '' : problem} onCancel={cancel} onConnect={connected} onStored={stored} />;
 
-  const workspace = <CollectionPreview initial={journal} store={store} storage={provider} attachments={attachments} checklists={attachments}
+  const openDesktopSetup = (reset: boolean, trigger: HTMLButtonElement) => {
+    setupOrigin.current = trigger;
+    setDesktopSetup({ step: reset ? 'confirm' : 'folder', first: false, prefill: !reset });
+  };
+  const closeDesktopSetup = () => {
+    setDesktopSetup(undefined);
+    requestAnimationFrame(() => setupOrigin.current?.focus());
+  };
+  const workspace = journal && <CollectionPreview key={`${savedAccount?.endpoint ?? ''}:${workspaceRun}`} initial={journal} store={store} storage={provider} attachments={attachments} checklists={attachments}
+    openDesktopSetup={windowsDesktop ? openDesktopSetup : undefined}
     calendar={<CalendarHome />} calendarSettings={<CalendarHome settings />} syncPanel={(current, receive, surface) => (
     <SyncPanel provider={provider} journal={current} store={store} connected={!!account} surface={surface} receive={receive} attachments={attachments}
       initialError={problem}
@@ -195,7 +212,25 @@ export function WebDavApp({ provider = 'webdav', source, onLeave, onReady, onSwi
       switchStorage={onSwitch && (() => onSwitch(current))}
       disconnect={() => { setAccount(null); setProblem(''); }} />
   )} />;
-  return windowsDesktop ? workspace : <CalendarProvider>{workspace}</CalendarProvider>;
+  if (windowsDesktop) {
+    const advance = () => desktopSetup && setDesktopSetup({ ...desktopSetup, step: 'calendar', prefill: true });
+    return <>
+      <div hidden={!!desktopSetup}>{workspace}</div>
+      {desktopSetup && <DesktopSetup step={desktopSetup.step}>
+        {desktopSetup.step === 'confirm' ? <DesktopSetupReset cancel={closeDesktopSetup}
+          start={() => setDesktopSetup({ ...desktopSetup, step: 'folder' })} />
+          : desktopSetup.step === 'calendar' ? <DesktopSetupCalendar
+            back={() => setDesktopSetup({ ...desktopSetup, step: 'folder' })}
+            finish={() => { setDesktopSetupPending(false); setDesktopSetup(undefined); setWorkspaceRun((run) => run + 1); }} />
+            : <FolderSetup store={store} journal={account ? null : journal} replace={!!account && !!journal}
+              initialError={problem} onStored={stored} onCancel={desktopSetup.first ? undefined : closeDesktopSetup}
+              onConnect={(next, saved) => { connected(next, saved); advance(); }} wizard={{ account,
+                showCurrent: desktopSetup.prefill, keep: advance,
+                beforeOpen: desktopSetup.first ? () => setDesktopSetupPending(true) : undefined }} />}
+      </DesktopSetup>}
+    </>;
+  }
+  return <CalendarProvider>{workspace}</CalendarProvider>;
 }
 
 /** Explains what choosing a destination does before anything is written. */
@@ -234,7 +269,7 @@ async function openDestination(store: JournalStore, account: DavAccount, transpo
   return plan === 'copy' ? queueCopiedSettings(store, journal, source!) : journal;
 }
 
-function FolderSetup({ store, journal, replace = false, source, initialError, onCancel, onConnect, onStored }: {
+function FolderSetup({ store, journal, replace = false, source, initialError, onCancel, onConnect, onStored, wizard }: {
   store: JournalStore;
   journal: JournalDocument | null;
   replace?: boolean;
@@ -244,11 +279,13 @@ function FolderSetup({ store, journal, replace = false, source, initialError, on
   onConnect: (journal: JournalDocument, account: DavAccount) => void;
   /** The new collection's lists were saved on this device but its connection was not: they belong together now. */
   onStored: (journal: JournalDocument) => void;
+  wizard?: { account: DavAccount | null; showCurrent: boolean; keep: () => void; beforeOpen?: () => void };
 }) {
   const existing = journal?.webdav?.account;
   const [error, setError] = useState(initialError);
   const [busy, setBusy] = useState(false);
   const [confirmation, setConfirmation] = useState<{ account: DavAccount; inspection: Inspection; plan: Plan }>();
+  const [pickedCurrent, setPickedCurrent] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => heading.current?.focus(), [confirmation]);
@@ -283,6 +320,16 @@ function FolderSetup({ store, journal, replace = false, source, initialError, on
     try {
       const picked = await pickFolder();
       if (!picked) return;
+      if (wizard) {
+        setConfirmation(undefined);
+        const same = !!wizard.account && sameAccount(wizard.account, plainAccount(picked));
+        setPickedCurrent(same);
+        if (same) return;
+      }
+      if (wizard && replace) {
+        const blocker = collectionSwitchBlocker(await store.read());
+        if (blocker) throw new Error(blocker);
+      }
       if (existing) {
         if (!sameAccount(existing, plainAccount(picked))) throw new Error(`Choose the same folder as before: ${folderName(existing)}.`);
         await finish(picked, journal!);
@@ -290,7 +337,7 @@ function FolderSetup({ store, journal, replace = false, source, initialError, on
       }
       const inspection = await inspectCollection(folderTransport(picked.endpoint));
       const plan = destinationPlan(inspection, source);
-      if (inspection.missing.length || (source && plan !== 'empty')) setConfirmation({ account: picked, inspection, plan });
+      if (wizard || inspection.missing.length || (source && plan !== 'empty')) setConfirmation({ account: picked, inspection, plan });
       else await finish(picked, await openDestination(store, picked, folderTransport(picked.endpoint), inspection, plan, source, replace));
     } catch (failure) { setError(message(failure)); }
     finally { setBusy(false); }
@@ -301,11 +348,41 @@ function FolderSetup({ store, journal, replace = false, source, initialError, on
     const { account, inspection, plan } = confirmation;
     setBusy(true);
     setError('');
-    try { await finish(account, await openDestination(store, account, folderTransport(account.endpoint), inspection, plan, source, replace)); }
+    try {
+      if (wizard && replace) {
+        const blocker = collectionSwitchBlocker(await store.read());
+        if (blocker) throw new Error(blocker);
+      }
+      wizard?.beforeOpen?.();
+      await finish(account, await openDestination(store, account, folderTransport(account.endpoint), inspection, plan, source, replace));
+    }
     catch (failure) {
       setConfirmation(undefined);
       setError(message(failure));
     } finally { setBusy(false); }
+  }
+
+  if (wizard) {
+    const current = (wizard.showCurrent || pickedCurrent) && wizard.account;
+    const selected = confirmation?.account ?? current;
+    const missing = confirmation?.inspection.missing ?? [];
+    return <>
+      <h1 id="desktop-setup-title" ref={heading} tabIndex={-1}>{existing ? 'Reconnect your lists folder' : 'Choose your lists folder'}</h1>
+      <p>{existing ? 'Choose the saved folder to keep using its lists.' : 'Open a folder with GTD.txt lists or start with an empty folder.'}</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      {selected && <div className="desktop-setup-folder">
+        <span className="list-name"><Folder aria-hidden size={18} /><span title={selected.endpoint}>{selected.endpoint}</span></span>
+        <button type="button" className="text-button" disabled={busy} onClick={() => void choose()}>Change</button>
+      </div>}
+      {missing.length > 0 && <details><summary>{missing.length === 1 ? '1 missing list file' : `${missing.length} missing list files`}</summary>
+        <ul>{missing.map((file) => <li key={file}><code>{file}</code></li>)}</ul></details>}
+      <footer className="desktop-setup-actions" aria-busy={busy}>
+        {onCancel && <button type="button" className="text-button" disabled={busy} onClick={onCancel}>Cancel</button>}
+        <button type="button" className="primary" disabled={busy} onClick={confirmation ? () => void confirm() : current ? wizard.keep : () => void choose()}>
+          {busy ? 'Opening folder…' : !selected ? 'Choose folder' : missing.length ? 'Create missing files and continue' : 'Continue'}
+        </button>
+      </footer>
+    </>;
   }
 
   const setup = (
@@ -328,10 +405,7 @@ function FolderSetup({ store, journal, replace = false, source, initialError, on
       </section>
     </main>
   );
-  if (!windowsDesktop || journal || replace) return setup;
-  return <DesktopWelcome heading={heading} busy={busy} problem={error} onChoose={() => void choose()}
-    prompt={confirmation && <DestinationConfirmation name={folderName(confirmation.account)} plan={confirmation.plan}
-      inspection={confirmation.inspection} busy={busy} confirm={() => void confirm()} back={() => { setError(''); setConfirmation(undefined); }} />} />;
+  return setup;
 }
 
 function ConnectionForm({ store, journal, replace = false, source, initialError, onCancel, onConnect, onStored }: {

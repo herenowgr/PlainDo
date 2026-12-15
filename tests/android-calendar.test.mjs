@@ -84,6 +84,20 @@ test('Android recurring events preserve their original wall time and can be edit
   const removed = androidEventFields(editCalendarEvent(events[1], 'instance', null));
   assert.match(removed.exclusionDates, /20260331T060000Z/u);
   assert.equal(editCalendarEvent(events[0], 'series', null), null);
+  const rescheduled = androidEventFields(editCalendarEvent(events[0], 'series', {
+    ...events[0].series, start: '11:00', end: '12:00',
+  }));
+  assert.equal(rescheduled.start, Date.parse('2026-03-30T08:00:00Z'));
+  assert.equal(rescheduled.end, Date.parse('2026-03-30T09:00:00Z'));
+  const detached = editCalendarEvent(events[1], 'instance', { ...events[1].draft, start: '14:00', end: '15:00' });
+  const [moved] = androidEventFields(detached).exceptions;
+  assert.equal(moved.originalStart, Date.parse('2026-03-31T06:00:00Z'));
+  assert.equal(moved.start, Date.parse('2026-03-31T11:00:00Z'));
+  assert.equal(moved.end, Date.parse('2026-03-31T12:00:00Z'));
+  const occurrence = calendarOccurrences(resource(detached), '2026-03-31', '2026-04-01')[0];
+  const [edited] = androidEventFields(editCalendarEvent(occurrence, 'instance', { ...occurrence.draft, end: '16:00' })).exceptions;
+  assert.equal(edited.start, moved.start);
+  assert.equal(edited.end, Date.parse('2026-03-31T13:00:00Z'));
 });
 
 test('Android exclusions remove the matching recurring instances', () => {
@@ -98,6 +112,12 @@ test('a recurrence starting in the repeated hour retains its provider instant', 
     reminders: [{ minutes: 15, method: 1 }] };
   const [event] = calendarOccurrences(resource(androidEventData(stored)), '2026-10-24', '2026-10-28');
   assert.equal(event.reminderAt, start - 15 * 60_000);
+  const [exception] = androidEventFields(editCalendarEvent(event, 'instance', {
+    ...event.draft, title: 'First appearance',
+  })).exceptions;
+  assert.equal(exception.originalStart, start);
+  assert.equal(exception.start, start);
+  assert.equal(exception.end, start + 3_600_000);
 });
 
 const account = { id: 'android-test', endpoint, username: '', provider: 'android',

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { CalendarDays, ChevronRight, Eye, Layers, Tag, X } from 'lucide-react';
+import { CalendarDays, ChevronRight, Eye, Layers, Tag } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { recordDragType } from './DesktopMove.tsx';
+import type { CollectionFile } from '../../core/models/document.ts';
 import './desktop.css';
 
 export type DesktopDestination = {
@@ -13,25 +13,12 @@ export type DesktopDestination = {
   disabled?: boolean;
   count?: number;
   open: () => void;
-  move?: { accepts: () => boolean; drop: () => void };
+  dropList?: CollectionFile;
 };
 
-function NavButton({ label, icon: Icon, current, disabled, count, open, move }: DesktopDestination) {
-  const [over, setOver] = useState(false);
+function NavButton({ label, icon: Icon, current, disabled, count, open, dropList }: DesktopDestination) {
   return <button type="button" className="desktop-nav-link" aria-current={current ? 'page' : undefined} disabled={disabled} onClick={open}
-    data-drop-over={over || undefined} onDragOver={move && ((event) => {
-      if (!event.dataTransfer.types.includes(recordDragType) || !move.accepts()) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = 'move';
-      setOver(true);
-    })} onDragLeave={move && ((event) => {
-      if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setOver(false);
-    })} onDrop={move && ((event) => {
-      setOver(false);
-      if (!event.dataTransfer.types.includes(recordDragType) || !move.accepts()) return;
-      event.preventDefault();
-      move.drop();
-    })}>
+    data-record-drop-list={dropList}>
     <span>{Icon && <Icon aria-hidden size="1.05em" />}{label}</span>
     {count !== undefined && <small>{count}</small>}
   </button>;
@@ -65,7 +52,9 @@ export function DesktopFrame({ lists, listGroup, contexts, settings, help, views
           aria-pressed={views.active} disabled={views.disabled} onClick={views.toggle}>
           <Eye aria-hidden size="1.15em" />
         </button>}
-        {calendar && !(narrow && calendar.mainOpen) && <button type="button" className="desktop-icon-button" aria-label="Calendar" title="Calendar"
+        {calendar && !(narrow && calendar.mainOpen) && <button type="button" className="desktop-icon-button"
+          aria-label={narrow ? 'Open calendars' : showCalendar ? 'Hide calendar pane' : 'Show calendar pane'}
+          title={narrow ? 'Open calendars' : showCalendar ? 'Hide calendar pane' : 'Show calendar pane'}
           aria-expanded={narrow ? undefined : showCalendar} aria-controls={narrow ? undefined : 'desktop-calendar'}
           onClick={narrow ? calendar.openInMain : calendar.toggle}>
           <CalendarDays aria-hidden size="1.15em" />
@@ -81,7 +70,7 @@ export function DesktopFrame({ lists, listGroup, contexts, settings, help, views
             {contexts.length ? contexts.map((item) => <NavButton key={item.label} {...item} />)
               : <p className="desktop-nav-empty">No contexts yet</p>}
           </details>}
-          {listGroup && <details className="desktop-list-group">
+          {listGroup && <details className="desktop-list-group" data-record-drop-group>
             <summary><span><Layers aria-hidden size="1.05em" />GTD Lists</span><ChevronRight aria-hidden size="1em" /></summary>
             {listGroup.map((item) => <NavButton key={item.label} {...item} />)}
           </details>}
@@ -99,9 +88,6 @@ export function DesktopFrame({ lists, listGroup, contexts, settings, help, views
         {showCalendar && calendar && <>
           <div className="desktop-calendar-title">
             <h2 id="desktop-calendar-heading"><CalendarDays aria-hidden size="1em" /> Calendar</h2>
-            <button type="button" className="desktop-icon-button" aria-label="Close calendar" title="Close calendar" onClick={calendar.toggle}>
-              <X aria-hidden size="1.15em" />
-            </button>
           </div>
           {calendar.body}
         </>}

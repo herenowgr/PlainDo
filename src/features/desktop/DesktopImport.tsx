@@ -35,6 +35,6 @@ export function DesktopImport({ onImport }: { onImport: (paths?: string[]) => Pr
 
   return <button ref={button} className="text-button desktop-import" type="button" data-drop-over={over || undefined}
     disabled={busy} onClick={() => void importFiles()}>
-    {busy ? 'Importing…' : <>Import file <small>or drop here</small></>}
+    {busy ? 'Importing…' : <>Import file <small>· or drop here</small></>}
   </button>;
 }

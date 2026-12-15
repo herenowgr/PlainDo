@@ -8,11 +8,11 @@ import type { CalendarCache } from '../../sync/caldav/offline.ts';
 import { useCalendar } from '../calendar/CalendarContext.tsx';
 import { useCalendarFeed } from '../calendar/useCalendarFeed.ts';
 import { DesktopTimeline } from './DesktopTimeline.tsx';
-import { CalendarVisibilityButton } from '../calendar/CalendarVisibility.tsx';
+import { DesktopCalendarVisibility } from '../calendar/CalendarVisibility.tsx';
 
 const shortDate = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 
-export function DesktopToday({ onOpenDay, onDrop }: { onOpenDay: (date: string, connect?: boolean) => void; onDrop?: (date: string, time: string) => void }) {
+export function DesktopToday({ onOpenDay, acceptsTask }: { onOpenDay: (date: string, connect?: boolean) => void; acceptsTask?: boolean }) {
   const [date, setDate] = useState(localDate);
   const calendar = useCalendar();
   const account = calendar?.account;
@@ -36,14 +36,13 @@ export function DesktopToday({ onOpenDay, onDrop }: { onOpenDay: (date: string, 
       <button type="button" className="text-button" onClick={() => onOpenDay(date)}>Open day</button>
     </div>
     {account && calendar ? <>
-      <CalendarVisibilityButton />
-      <DayEvents account={account} cache={calendar.sync.cache} date={date} open={() => onOpenDay(date)}
-        drop={onDrop && ((time) => onDrop(date, time))} />
+      <DesktopCalendarVisibility />
+      <DayEvents account={account} cache={calendar.sync.cache} date={date} open={() => onOpenDay(date)} acceptsTask={acceptsTask} />
     </> : calendar && <button type="button" className="text-button" onClick={() => onOpenDay(date, true)}>Connect calendar</button>}
   </>;
 }
 
-function DayEvents({ account, cache, date, open, drop }: { account: CalendarAccount; cache: CalendarCache; date: string; open: () => void; drop?: (time: string) => void }) {
+function DayEvents({ account, cache, date, open, acceptsTask }: { account: CalendarAccount; cache: CalendarCache; date: string; open: () => void; acceptsTask?: boolean }) {
   const { events, preparing } = useCalendarFeed(account, cache, date, offsetDays(date, 1));
-  return <DesktopTimeline events={events} account={account} date={date} open={open} preparing={preparing} drop={drop} />;
+  return <DesktopTimeline events={events} account={account} date={date} open={open} preparing={preparing} acceptsTask={acceptsTask} />;
 }

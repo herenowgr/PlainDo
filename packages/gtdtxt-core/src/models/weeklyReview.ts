@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import { isCalendarDate } from './collection.ts';
 import type { LocatedRecord } from './collection.ts';
+import { attachmentPath } from './attachments.ts';
 import { isChecklistPath, isTemplatePath } from './checklists.ts';
-import { decodeLinkValue } from '../parser/tokens.ts';
 import { metadataValues } from '../rules/relationships.ts';
 import { shiftCalendarDays } from '../rules/recurrence.ts';
 
@@ -15,7 +15,7 @@ export function weeklyReview(row: LocatedRecord) {
   const [id] = metadataValues(row, 'id');
   const [date] = metadataValues(row, 't');
   const [link] = metadataValues(row, 'file');
-  const path = link && decodeLinkValue(link);
+  const path = link && attachmentPath(link);
   if (row.file !== 'todo.txt' || row.record.status !== 'open' || !id || !/^[a-z0-9]{6}$/u.test(id) ||
       (mode !== 'reset' && mode !== 'keep') || !date || !isCalendarDate(date) || !path ||
       !isChecklistPath(path) || isTemplatePath(path) || metadataValues(row, 'rec')[0] !== '+1w') return;

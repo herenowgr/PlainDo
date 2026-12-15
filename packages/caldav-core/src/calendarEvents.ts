@@ -215,18 +215,33 @@ function calendarEntries(source: EventResource) {
   const entries = root.getAllSubcomponents('vevent');
   const masters = new Map<string, IcalEvent>();
   const exceptions: IcalEvent[] = [];
+  const cancelledSeries = new Set<string>();
   for (const component of entries) {
     const event = new ICAL.Event(component, { exceptions: [] });
-    if (!event.uid || !event.startDate) continue;
+    if (!event.uid) continue;
+    if (text(component, 'status') === 'CANCELLED') {
+      if (!event.recurrenceId) cancelledSeries.add(event.uid);
+      else if (!event.startDate) {
+        // Give the recurrence engine an in-memory anchor for this cancellation.
+        // Leave the original iCalendar data untouched.
+        const cancellation = new ICAL.Component(JSON.parse(JSON.stringify(component.toJSON())));
+        timeProperty(cancellation, 'dtstart', event.recurrenceId);
+        exceptions.push(new ICAL.Event(cancellation));
+        continue;
+      }
+    }
+    if (!event.startDate) continue;
     if (event.recurrenceId) exceptions.push(event);
     else masters.set(event.uid, event);
   }
-  for (const exception of exceptions) masters.get(exception.uid)?.relateException(exception);
+  for (const uid of cancelledSeries) masters.delete(uid);
+  const activeExceptions = exceptions.filter(({ uid }) => !cancelledSeries.has(uid));
+  for (const exception of activeExceptions) masters.get(exception.uid)?.relateException(exception);
   const editRestriction: CalendarOccurrence['editRestriction'] = unknownZones.has(root) ? 'zone' : includesScheduling(root) ? 'schedule'
     : root.hasProperty('x-plaindo-android-readonly') ? 'structure'
     : !source.etag && !source.pending ? 'version'
     : masters.size !== 1 || new Set(entries.map((entry) => text(entry, 'uid'))).size !== 1 ? 'structure' : undefined;
-  return { masters, exceptions, editRestriction };
+  return { masters, exceptions: activeExceptions, editRestriction };
 }
 
 function occurrenceCollector(source: EventResource, restriction: CalendarOccurrence['editRestriction'], range?: { from: string; to: string }) {
@@ -382,9 +397,17 @@ function localTime(root: Component, date: string, time: string, zone: string) {
   return result;
 }
 
-function timeProperty(component: Component, name: string, value: Time) {
+function timeProperty(component: Component, name: string, value: Time, preserveExact = false) {
+  const previous = component.getFirstPropertyValue(name);
+  const sameTime = preserveExact && previous instanceof ICAL.Time &&
+    previous.toString() === value.toString() && previous.zone.tzid === value.zone.tzid;
   const property = component.updatePropertyWithValue(name, value);
   property.removeParameter('tzid');
+  // Provider instants and zones describe the old value, including any cloned master time.
+  if (!sameTime) {
+    property.removeParameter('x-plaindo-instant');
+    property.removeParameter('x-plaindo-zone');
+  }
   if (!value.isDate && !isFloating(value) && value.zone !== ICAL.Timezone.utcTimezone) property.setParameter('tzid', value.zone.tzid);
   return property;
 }
@@ -430,20 +453,28 @@ function updateEvent(root: Component, component: Component, draft: EventDraft, o
   if (!title) throw new Error('Enter an event title.');
   if (!isCalendarDate(draft.date) || !isCalendarDate(draft.endDate)) throw new Error('Choose valid start and end dates.');
   const previousStart = component.getFirstPropertyValue('dtstart');
-  const dateChanges = !original || ['date', 'endDate', 'allDay', 'start', 'end', 'zone'].some((key) =>
-    draft[key as keyof EventDraft] !== original[key as keyof EventDraft]);
-  if (dateChanges) {
+  const timeFormatChanged = !original || draft.allDay !== original.allDay || draft.zone !== original.zone;
+  const startChanged = timeFormatChanged || draft.date !== original?.date || draft.start !== original?.start;
+  const endChanged = timeFormatChanged || draft.endDate !== original?.endDate || draft.end !== original?.end;
+  const inherited = typeof instance === 'object' ? instance : undefined;
+  if (startChanged || endChanged) {
     if (!draft.allDay && (!draft.start || !draft.end)) throw new Error('Choose a start and end time.');
-    const start = localTime(root, draft.date, draft.allDay ? '' : draft.start, draft.zone);
-    const end = localTime(root, draft.allDay ? offsetDays(draft.endDate, 1) : draft.endDate, draft.allDay ? '' : draft.end, draft.zone);
-    if (end.compare(start) <= 0) throw new Error('The end must be after the start.');
-    timeProperty(component, 'dtstart', start);
-    timeProperty(component, 'dtend', end);
+    const event = new ICAL.Event(component);
+    const replaceStart = startChanged || !!inherited;
+    const replaceEnd = endChanged || !!inherited || !component.hasProperty('dtend');
+    const start = startChanged ? localTime(root, draft.date, draft.allDay ? '' : draft.start, draft.zone)
+      : inherited?.start ?? event.startDate;
+    const end = endChanged ? localTime(root, draft.allDay ? offsetDays(draft.endDate, 1) : draft.endDate, draft.allDay ? '' : draft.end, draft.zone)
+      : inherited?.end ?? event.endDate;
+    const actualStart = startChanged ? start : exactProviderTime(event, 'dtstart', start);
+    const actualEnd = endChanged ? end : exactProviderTime(event, 'dtend', end);
+    if (actualEnd.compare(actualStart) <= 0) throw new Error('The end must be after the start.');
+    if (replaceStart) timeProperty(component, 'dtstart', start, !startChanged);
+    if (replaceEnd) timeProperty(component, 'dtend', end, !endChanged);
     component.removeAllProperties('duration');
-  } else if (instance && instance !== true) {
-    timeProperty(component, 'dtstart', instance.start);
-    timeProperty(component, 'dtend', instance.end);
-    component.removeAllProperties('duration');
+  } else if (inherited) {
+    timeProperty(component, 'dtstart', inherited.start, true);
+    if (!component.hasProperty('duration')) timeProperty(component, 'dtend', inherited.end, true);
   }
   replaceText(component, 'summary', title);
   replaceText(component, 'description', draft.notes);
@@ -515,7 +546,7 @@ function adjustSeries(root: Component, master: Component, entries: Component[], 
   }
   for (const entry of exceptions) {
     const anchor = shifted(entry.getFirstPropertyValue('recurrence-id') as Time);
-    timeProperty(entry, 'recurrence-id', anchor);
+    timeProperty(entry, 'recurrence-id', anchor, true);
     if (changingRule) recurrenceProperty(master, 'rdate', anchor);
   }
 }
@@ -548,9 +579,14 @@ export function editCalendarEvent(occurrence: CalendarOccurrence, scope: 'series
       const component = existing ?? new ICAL.Component(JSON.parse(JSON.stringify(master.toJSON())));
       if (!existing) root.addSubcomponent(component);
       for (const name of ['rrule', 'exrule', 'rdate', 'exdate']) component.removeAllProperties(name);
-      timeProperty(component, 'recurrence-id', anchor);
+      const recurrence = timeProperty(component, 'recurrence-id', anchor, true);
+      const series = new ICAL.Event(master);
+      if (!existing) {
+        const original = exactProviderTime(series, 'dtstart', anchor);
+        if (original !== anchor) recurrence.setParameter('x-plaindo-instant', original.toJSDate().toISOString());
+      }
       const schedule = existing ? true : { start: anchor, end: anchor.clone() };
-      if (schedule !== true) schedule.end.addDuration(new ICAL.Event(master).duration);
+      if (schedule !== true) schedule.end.addDuration(series.duration);
       updateEvent(root, component, draft, occurrence.draft, schedule);
     }
   }

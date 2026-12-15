@@ -220,16 +220,13 @@ export async function writeCalendarEvent(transport: EventTransport, calendar: st
   return isStrongEtag(response.etag) ? response.etag : undefined;
 }
 
-function eventUid(data: string) {
-  return new ICAL.Component(ICAL.parse(data)).getFirstSubcomponent('vevent')?.getFirstPropertyValue('uid');
-}
-
-export async function createCalendarEvent(transport: EventTransport, calendar: string, id: string, body: string) {
+export async function createCalendarEvent(transport: EventTransport, calendar: string, id: string, body: string,
+  matchesWrite = matchesOpenXchangeWrite) {
   const url = calendarEventUrl(calendar, id);
   const alreadyCreated = async () => {
     try {
-      const saved = await transport({ calendar, url, method: 'GET' });
-      return saved.status === 200 && !!saved.text && eventUid(saved.text) === eventUid(body);
+      const saved = await readCalendarEvent(transport, calendar, url);
+      return !!saved && (sameCalendarData(saved.data, body) || matchesWrite(saved.data, body));
     } catch { return false; }
   };
   let response;

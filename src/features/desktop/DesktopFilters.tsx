@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { SlidersVertical } from 'lucide-react';
 import { energyLevels, isEnergyContext } from '../../core/rules/energy.ts';
 import type { ViewFilters } from '../../core/rules/views.ts';
@@ -15,6 +15,7 @@ export function DesktopFilters({ filters, contexts, matches, quick, onChange, on
   onSave: () => void;
 }) {
   const [draft, setDraft] = useState<ViewFilters>();
+  const filterButton = useRef<HTMLButtonElement>(null);
   const active = filters.context !== undefined || filters.energy !== undefined || filters.maxEstimate !== undefined;
   const detail = [filters.context && `@${filters.context}`,
     filters.maxEstimate !== undefined && (!quick || filters.maxEstimate !== 15) && `${filters.maxEstimate} min or less`,
@@ -30,7 +31,7 @@ export function DesktopFilters({ filters, contexts, matches, quick, onChange, on
         <button type="button" className="desktop-quick-filter" aria-pressed={filters.maxEstimate === 15}
           onClick={() => onChange({ ...filters, maxEstimate: filters.maxEstimate === 15 ? undefined : 15 })}>15 min or less</button>
       </>}
-      <button type="button" className="desktop-filter-button" aria-expanded={!!draft}
+      <button type="button" ref={filterButton} className="desktop-filter-button" aria-expanded={!!draft}
         aria-controls={draft ? 'desktop-filters' : undefined} onClick={() => setDraft(draft ? undefined : filters)}>
         <SlidersVertical aria-hidden size="1.05em" /> Filter
       </button>
@@ -40,6 +41,7 @@ export function DesktopFilters({ filters, contexts, matches, quick, onChange, on
       event.preventDefault();
       onChange(draft);
       setDraft(undefined);
+      filterButton.current?.focus();
     }}>
       {contexts && <label>Context<select value={draft.context ?? ''} onChange={(event) => setDraft({ ...draft, context: event.currentTarget.value || undefined })}>
         <option value="">Any</option>{contexts.map((tag) => <option key={tag} value={tag}>@{tag}</option>)}
@@ -54,7 +56,7 @@ export function DesktopFilters({ filters, contexts, matches, quick, onChange, on
       }}>
         <option value="">Any</option>{energyLevels.map(({ label, context }) => <option key={context} value={context}>{label}</option>)}
       </select></label>
-      <button type="submit" className="desktop-plain-button">Apply</button>
+      <button type="submit" className="desktop-filter-button">Apply</button>
     </form>}
     {active && <div className="desktop-filter-summary">
       {detail && <small>{detail}</small>}

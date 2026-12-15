@@ -94,7 +94,7 @@ export async function confirmCalendarDestination(transport: EventTransport, even
   current: EventResource | null, matchesWrite = matchesOpenXchangeWrite) {
   const { calendar, url, data } = event;
   if (!current) {
-    await createCalendarEvent(transport, calendar, id, data);
+    await createCalendarEvent(transport, calendar, id, data, matchesWrite);
     current = await readCalendarEvent(transport, calendar, url);
   }
   if (!current || !matchesTransferDestination(current, event, matchesWrite)) {

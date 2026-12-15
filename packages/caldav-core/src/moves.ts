@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-import { canWriteCalendar } from './calendars.ts';
+import { calendarCollectionKey, canWriteCalendar } from './calendars.ts';
 import type { CalendarAccount } from './calendars.ts';
 import { parseCalendar } from './calendarEvents.ts';
 import type { CalendarOccurrence, EventResource } from './calendarEvents.ts';
@@ -33,23 +33,27 @@ type MoveSide = { account: CalendarAccount; transport: EventTransport; readCache
 export async function syncCalendarMove(move: CalendarMove, origin: MoveSide, target: MoveSide,
   rememberTarget: (etag: string) => Promise<void>, writePolicy?: CalendarWritePolicy) {
   const { source, destination, targetTag } = move;
-  const writable = (side: MoveSide, ref: EventResource) => side.account.calendars.some((calendar) =>
-    calendar.url === ref.calendar && canWriteCalendar(calendar));
-  if (!writable(origin, source) || !writable(target, destination)) throw new Error('Both calendars must be writable to finish this move.');
+  const writable = (side: MoveSide, ref: EventResource) => side.account.calendars.find(({ url }) =>
+    calendarCollectionKey(url) === calendarCollectionKey(ref.calendar));
+  const sourceCalendar = writable(origin, source);
+  const targetCalendar = writable(target, destination);
+  if (!sourceCalendar || !targetCalendar || !canWriteCalendar(sourceCalendar) || !canWriteCalendar(targetCalendar)) {
+    throw new Error('Both calendars must be writable to finish this move.');
+  }
   const hasChanges = async (side: MoveSide, ref: EventResource) =>
     (await side.readCache()).changes.some(({ url }) => url === ref.url);
   if (await hasChanges(origin, source) || await hasChanges(target, destination)) {
     throw new Error('Sync pending edits to this event before continuing the move.');
   }
-  const readSource = () => readCalendarEvent(origin.transport, source.calendar, source.url);
-  const readTarget = () => readCalendarEvent(target.transport, destination.calendar, destination.url);
+  const readSource = () => readCalendarEvent(origin.transport, sourceCalendar.url, source.url);
+  const readTarget = () => readCalendarEvent(target.transport, targetCalendar.url, destination.url);
   const original = await readSource();
   if (original ? original.etag !== source.etag || !isStrongEtag(source.etag) || !sameCalendarData(original.data, source.data) : !targetTag) {
     throw new Error('The original event changed or is unavailable. The move has paused.');
   }
   let saved = await readTarget();
   if (!saved && !targetTag) {
-    await writeCalendarEvent(target.transport, destination.calendar, destination.url, null, destination.data);
+    await writeCalendarEvent(target.transport, targetCalendar.url, destination.url, null, destination.data);
     saved = await readTarget();
   }
   const matches = saved && (sameCalendarData(saved.data, destination.data) ||

@@ -2,7 +2,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { androidEventTransport } from './androidCalendar.ts';
 import { localEventTransport } from './localCalendar.ts';
-import { calendarColorsInUse, mergeDiscoveredCalendars, updateCalendarSettings } from '../calendar/calendars.ts';
+import { calendarCollectionKey, calendarColorsInUse, mergeDiscoveredCalendars, updateCalendarSettings } from '../calendar/calendars.ts';
 import type { CalendarAccount, CalendarCollection, CalendarSettings } from '../calendar/calendars.ts';
 import { discoverCalendars } from '../sync/caldav/discovery.ts';
 import type { CalendarTransport } from '../sync/caldav/discovery.ts';
@@ -55,8 +55,8 @@ async function save(settings: CalendarSettings, target?: Saved, candidate?: stri
 
 /** A calendar reached through two accounts would show its events twice: the account connected first keeps it. */
 function withoutTaken(calendars: CalendarCollection[], others: readonly CalendarAccount[]) {
-  const taken = new Set(others.flatMap((other) => other.calendars.map(({ url }) => url)));
-  return calendars.filter(({ url }) => !taken.has(url));
+  const taken = new Set(others.flatMap((other) => other.calendars.map(({ url }) => calendarCollectionKey(url))));
+  return calendars.filter(({ url }) => !taken.has(calendarCollectionKey(url)));
 }
 
 export async function connectCalendars(details: { url: string; username: string; password: string }, previous?: CalendarAccount,
@@ -93,4 +93,10 @@ export const disconnectCalendars = (current: CalendarAccount) => native({ action
 export const calendarEventTransport = (current: CalendarAccount): EventTransport =>
   current.provider === 'android' ? androidEventTransport(current)
     : current.provider === 'local' ? localEventTransport
-      : (request) => native({ ...request, action: 'event-request', ...saved(current) });
+      : (request) => {
+        const calendar = current.calendars.find(({ url }) =>
+          calendarCollectionKey(url) === calendarCollectionKey(request.calendar))?.url ?? request.calendar;
+        const url = (request.method === 'PROPFIND' || request.method === 'REPORT') && request.url === request.calendar
+          ? calendar : request.url;
+        return native({ ...request, calendar, url, action: 'event-request', ...saved(current) });
+      };

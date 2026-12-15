@@ -84,11 +84,12 @@ function openDependents(records: LocatedRecord[], closing: LocatedRecord[]) {
     metadataValues(row, 'after').some((value) => value.split(',').some((id) => ids.has(id)))).length;
 }
 
-export function closureImpact(collection: Collection, selection: Selection) {
+export function closureImpact(collection: Collection, selection: Selection, completedOn?: string) {
   const records = readRecords(collection);
   const row = currentRecord(records, selection);
   if (row.record.status !== 'open' || !closable.has(row.file)) throw new Error('This item cannot be closed.');
-  const descendants = openDescendants(records, row);
+  const family = actionDescendants(records, row);
+  const descendants = family.filter((child) => child.file === 'todo.txt' && child.record.status === 'open');
   const completionBlock = descendants.length ? dependencyRules(records).completionBlock : undefined;
   const blockedDescendant = descendants.map((child) => {
     const reason = completionBlock?.(child);
@@ -100,7 +101,7 @@ export function closureImpact(collection: Collection, selection: Selection) {
     exclusive: row.file === 'projects.txt' ? projectMembers(records, row).exclusive.length : 0,
     members: row.file === 'projects.txt' ? projectMembers(records, row).members.length : 0,
     blockedDescendant,
-    recurrenceWarning: recurrenceIssue(row),
+    recurrenceWarning: recurrenceIssue(row, completedOn, family),
   };
 }
 
@@ -157,8 +158,9 @@ export function closeRecordChange(collection: Collection, selection: Selection, 
       const reason = completionBlock?.(entry.row);
       if (reason) throw new Error(`${entry.row.record.description || entry.row.raw}: ${reason}`);
     }
-    if (entry.outcome === 'completed' && entry.row === row && metadataValues(row, 'rec').length && !recurrenceIssue(row)) {
-      successor = cloneRecurringTree(row, actionDescendants(records, row), records, date);
+    if (entry.outcome === 'completed' && entry.row === row && metadataValues(row, 'rec').length) {
+      const family = actionDescendants(records, row);
+      if (!recurrenceIssue(row, date, family)) successor = cloneRecurringTree(row, family, records, date);
     }
     changes.set(recordKey(entry.row), null);
     archived.push(archiveLine(entry.row, entry.outcome, date));

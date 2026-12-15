@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calendarAccountLabel, calendarColorsInUse, calendarDisplayColor, canWriteCalendar, combineCalendarAccounts, mergeDiscoveredCalendars, updateCalendarSettings } from '../src/calendar/calendars.ts';
+import { calendarEventTransport } from '../src/platform/caldav.ts';
 
 const calendar = (name, access, visible = true) => ({ url: `https://test.invalid/calendars/${name}/`, name, access, visible });
 
@@ -28,6 +29,44 @@ test('refresh keeps visibility and a valid default while applying new access rig
   ]);
   assert.equal(updated.defaultCalendar, shared.url);
   assert.equal(mergeDiscoveredCalendars([shared, work], previous).defaultCalendar, work.url);
+});
+
+test('a change in collection URL spelling keeps visibility, access preferences, color and default', () => {
+  const home = { ...calendar('home', 'writable', false), mode: 'read-only', localColor: '#112233' };
+  const work = calendar('work', 'writable');
+  const previous = { calendars: [home, work], defaultCalendar: work.url, defaultSelectedAt: 27 };
+  const renamed = [work, home].map((entry) => ({ ...entry, url: entry.url.slice(0, -1), visible: true, mode: undefined, localColor: undefined }));
+  const refreshed = mergeDiscoveredCalendars([calendar('new', 'writable'), ...renamed], previous);
+  assert.equal(refreshed.defaultCalendar, renamed[0].url);
+  assert.equal(refreshed.defaultSelectedAt, 27);
+  assert.deepEqual(refreshed.calendars[2], { ...home, url: renamed[1].url });
+  assert.equal(canWriteCalendar(refreshed.calendars[2]), false);
+  const first = { endpoint: 'https://test.invalid/', username: 'first', revision: '1', ...previous };
+  const second = { ...first, username: 'second', revision: '2', ...refreshed };
+  assert.deepEqual(combineCalendarAccounts([first, second]).calendars.map(({ url }) => url),
+    [home.url, work.url, refreshed.calendars[0].url]);
+});
+
+test('native CalDAV requests map an older collection spelling without changing event resource URLs', async (t) => {
+  const chosen = calendar('work', 'writable');
+  const previous = chosen.url.slice(0, -1);
+  const resource = chosen.url + 'todo.ics';
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const requests = [];
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    __TAURI_INTERNALS__: { invoke: async (command, { payload }) => {
+      assert.equal(command, 'caldav_native');
+      requests.push(payload);
+      return { status: 200 };
+    } },
+  } });
+  t.after(() => originalWindow ? Object.defineProperty(globalThis, 'window', originalWindow) : delete globalThis.window);
+  const transport = calendarEventTransport({ id: 'test', revision: '1', calendars: [chosen] });
+  await transport({ calendar: previous, url: previous, method: 'REPORT', body: 'query' });
+  await transport({ calendar: previous, url: resource, method: 'DELETE', etag: '"original"' });
+  assert.deepEqual(requests.map(({ calendar, url, method, etag }) => [calendar, url, method, etag]), [
+    [chosen.url, chosen.url, 'REPORT', undefined], [chosen.url, resource, 'DELETE', '"original"'],
+  ]);
 });
 
 test('local read-only keeps calendars visible and excludes them from defaults and writing', () => {

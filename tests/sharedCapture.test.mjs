@@ -13,12 +13,12 @@ test('share text imports HTTP links as metadata and keeps metadata-like content 
 });
 
 test('shared attachments keep their staged identities and receive separate collection paths', () => {
-  const files = [{ id: 'first', name: 'My note.txt' }, { id: 'second', name: 'My note.txt' }];
+  const files = [{ id: 'first', name: 'My note%41.txt' }, { id: 'second', name: 'My note%41.txt' }];
   const { description, links } = sharedCaptureDraft('', files);
-  const { raw, uploads } = prepareSharedRecord(description, links, files, new Set(['files/My-note.txt']), '2026-12-11');
+  const { raw, uploads } = prepareSharedRecord(description, links, files, new Set(['files/My-note%2541.txt']), '2026-12-11');
   assert.deepEqual(uploads, [
-    { id: 'first', path: 'files/My-note-2.txt', state: 'queued' },
-    { id: 'second', path: 'files/My-note-3.txt', state: 'queued' },
+    { id: 'first', path: 'files/My-note%2541-2.txt', state: 'queued' },
+    { id: 'second', path: 'files/My-note%2541-3.txt', state: 'queued' },
   ]);
   assert.deepEqual(parseRecord(raw).metadata.map(({ value }) => value), uploads.map(({ path }) => path));
 });

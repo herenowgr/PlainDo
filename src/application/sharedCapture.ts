@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-import { availableAttachmentPath, fileLinkForPath, filesFolder, importName } from '../core/models/attachments.ts';
+import { attachmentPath, availableAttachmentPath, fileLinkForPath, filesFolder, importName } from '../core/models/attachments.ts';
 import type { AttachmentUpload, StagedAttachment } from '../core/models/attachments.ts';
 import { draftRecordLine } from './recordEditor.ts';
 
@@ -30,7 +30,7 @@ export function prepareSharedRecord(
     return { id, path, state: 'queued' };
   });
   const raw = draftRecordLine('', descriptionText(description), {
-    url: links.join('\n'), file: uploads.map(({ path }) => path).join('\n'),
+    url: links.join('\n'), file: uploads.map(({ path }) => attachmentPath(path)!).join('\n'),
   }, today);
   return { raw, uploads };
 }

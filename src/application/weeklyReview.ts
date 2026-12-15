@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import { readRecords } from '../core/models/collection.ts';
 import type { Collection, LocatedRecord } from '../core/models/collection.ts';
+import { fileLinkForPath } from '../core/models/attachments.ts';
 import { checklistName, isTemplatePath, uncheckAll, weeklyReviewTemplate } from '../core/models/checklists.ts';
 import { weeklyReview, weeklyReviewDate, weeklyReviewField, weeklyReviewRun } from '../core/models/weeklyReview.ts';
-import { encodeMetadataValue, metadataToken } from '../core/parser/tokens.ts';
+import { metadataToken } from '../core/parser/tokens.ts';
 import { rewriteTokens } from '../core/serializer/recordText.ts';
 import { indexIdentities, newRecordId, recordKey } from '../core/rules/relationships.ts';
 import { prepareWeeklyChecklist as prepareSharedWeeklyChecklist } from '../../packages/gtdtxt-core/src/writing/weeklyReviewChecklist.ts';
@@ -53,16 +54,20 @@ export function configureWeeklyReview(collection: Collection, settings: WeeklyRe
   const current = row && weeklyReview(row);
   if (!settings.enabled) return row
     ? closeRecordChange(collection, row, { outcome: 'cancelled', date: today }).collection : collection;
+  const link = fileLinkForPath(settings.path);
+  if (!link) throw new Error('Choose a valid checklist path.');
   const date = current?.day === settings.day ? current.date : weeklyReviewDate(today, settings.day);
   if (row && current) {
     const changedChecklist = current.path !== settings.path;
+    let updatedLink = false;
     const raw = rewriteTokens(row.raw, (token) => {
       const field = metadataToken(token);
       if (field?.key === 't' || field?.key === 'due') return `${field.key}:${date}`;
       if (field?.key === weeklyReviewField) return `${weeklyReviewField}:${settings.reset ? 'reset' : 'keep'}`;
       if (field?.key === weeklyReviewRun && changedChecklist) return null;
-      if (field?.key === 'file' && encodeMetadataValue('file', current.path) === field.value) {
-        return `file:${encodeMetadataValue('file', settings.path)}`;
+      if (field?.key === 'file' && changedChecklist && !updatedLink) {
+        updatedLink = true;
+        return `file:${link}`;
       }
       return token;
     }) + (changedChecklist ? ` ${weeklyReviewRun}:${crypto.randomUUID().replace(/-/gu, '')}` : '');
@@ -70,7 +75,7 @@ export function configureWeeklyReview(collection: Collection, settings: WeeklyRe
   }
   const identities = indexIdentities(records);
   const id = newRecordId((value) => identities.has(value));
-  const raw = `${today} Weekly Review t:${date} due:${date} rec:+1w id:${id} file:${encodeMetadataValue('file', settings.path)} ${weeklyReviewField}:${settings.reset ? 'reset' : 'keep'}`;
+  const raw = `${today} Weekly Review t:${date} due:${date} rec:+1w id:${id} file:${link} ${weeklyReviewField}:${settings.reset ? 'reset' : 'keep'}`;
   return { ...collection, 'todo.txt': appendLine(collection['todo.txt'], raw) };
 }
 

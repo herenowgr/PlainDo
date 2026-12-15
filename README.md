@@ -172,7 +172,7 @@ On Android with Obtainium installed, tap the badge, then tap **Add** and **Insta
 
 ## Develop
 
-PlainDo is built with React 19, TypeScript and Vite, packaged for Android with [Tauri 2](https://tauri.app/). The local change journal is a Rust crate (`src-tauri/journal`), and WebDAV, CalDAV, Android Calendar Provider access and the device folder use native Kotlin plugins.
+PlainDo is built with React 19, TypeScript and Vite, packaged for Android with [Tauri 2](https://tauri.app/). The local change journal is a Rust crate (`src-tauri/journal`). The source tree includes [caldav-core](packages/caldav-core/README.md) for CalDAV discovery and sync, iCalendar and transfer rules. Native Kotlin plugins provide WebDAV and CalDAV transport, Android Calendar Provider access and device folder access on Android.
 
 ```text
 src/core/          GTD.txt parser, serializer and rules (pure TypeScript)
@@ -209,7 +209,7 @@ The release workflow builds and verifies the reviewed commit. With signing enabl
 
 ## License
 
-This source tree, including the shared `gtdtxt-core` package, is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) (`PolyForm-Noncommercial-1.0.0`). For commercial licensing, contact [hello@plaindo.eu](mailto:hello@plaindo.eu).
+This source tree, including the shared `gtdtxt-core` and `caldav-core` packages, is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) (`PolyForm-Noncommercial-1.0.0`). For commercial licensing, contact [hello@plaindo.eu](mailto:hello@plaindo.eu).
 
 Third-party components retain their own licenses. The bundled Manrope font is distributed under the [SIL Open Font License 1.1](brand/fonts/manrope-OFL.txt).
 

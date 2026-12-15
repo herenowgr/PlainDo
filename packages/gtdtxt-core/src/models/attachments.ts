@@ -48,7 +48,7 @@ export function normalizeAttachmentPath(value: string, directory = false): strin
 /** Serializes a native path without treating literal percent sequences as escapes. */
 export function fileLinkForPath(value: string): string | undefined {
   const path = normalizeAttachmentPath(value);
-  return path === undefined || /^\s|\s$/u.test(path) ? undefined : encodeMetadataValue('file', path.replace(/%/gu, '%25'));
+  return path === undefined || /^\s|\s$/u.test(path) ? undefined : encodeMetadataValue('file', path);
 }
 
 /** Normalizes an existing `file:` value, decoding it once. */

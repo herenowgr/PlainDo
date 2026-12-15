@@ -5,7 +5,7 @@ import { CalendarDays, ChevronRight, CircleHelp, ClipboardCheck, FolderOpen, Set
 
 export type DesktopSetting = 'Storage' | 'Calendar' | 'Contexts' | 'Appearance';
 
-export function DesktopSettings({ folder, calendars, contexts, schedule, appearance, collectionReady = true, open }: {
+export function DesktopSettings({ folder, calendars, contexts, schedule, appearance, collectionReady = true, open, setup }: {
   folder?: string;
   calendars: string;
   contexts: number;
@@ -13,6 +13,7 @@ export function DesktopSettings({ folder, calendars, contexts, schedule, appeara
   appearance: string;
   collectionReady?: boolean;
   open: (page: DesktopSetting | 'Weekly Review' | 'Help') => void;
+  setup?: (reset: boolean, trigger: HTMLButtonElement) => void;
 }) {
   const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
@@ -34,5 +35,16 @@ export function DesktopSettings({ folder, calendars, contexts, schedule, appeara
         </button>)}
       </div>
     </section>)}
+    {setup && <section className="desktop-settings-group">
+      <h2>Setup</h2>
+      <div className="desktop-settings-card">
+        <button type="button" className="list-link" onClick={(event) => setup(false, event.currentTarget)}>
+          <span className="list-name"><Settings aria-hidden size="1.05em" />Run setup wizard</span><ChevronRight aria-hidden size="1em" />
+        </button>
+        <button type="button" className="list-link" onClick={(event) => setup(true, event.currentTarget)}>
+          <span className="list-name"><Settings aria-hidden size="1.05em" />Reset first-run setup</span><ChevronRight aria-hidden size="1em" />
+        </button>
+      </div>
+    </section>}
   </div>;
 }

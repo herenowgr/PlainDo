@@ -56,6 +56,21 @@ test('opening a Weekly Review clears the shared checklist once and keeps later c
   assert.equal(list.files.get(settings.path), 'x Inbox\nProjects');
 });
 
+test('a scheduled Weekly Review decodes a literal percent in the selected checklist only once', async () => {
+  const path = 'checklists/Plan%41 notes.txt';
+  const other = 'checklists/PlanA notes.txt';
+  const files = memoryChecklistFiles({ [path]: 'x Intended checks\n', [other]: 'x Unrelated checks\n' });
+  const first = configureWeeklyReview(empty, { ...settings, path }, '2026-12-11');
+  assert.match(first['todo.txt'], /file:checklists\/Plan%2541%20notes\.txt/u);
+  const review = weeklyReview(openReview(first));
+  assert.equal(review.path, path);
+  await prepareWeeklyChecklist(files, review);
+  assert.equal(files.files.get(path), 'Intended checks\n');
+  assert.equal(files.files.get(other), 'x Unrelated checks\n');
+  const switched = configureWeeklyReview(first, { ...settings, path: other }, '2026-12-11');
+  assert.equal(weeklyReview(openReview(switched)).path, other);
+});
+
 test('a Weekly Review reset recovers after the response to the checklist write is lost', async () => {
   const list = memoryChecklistFiles({ [settings.path]: 'x Inbox\n' });
   const review = weeklyReview(openReview(configureWeeklyReview(empty, settings, '2026-12-11')));

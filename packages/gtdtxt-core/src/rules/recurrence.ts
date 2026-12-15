@@ -5,6 +5,12 @@ type Unit = 'd' | 'w' | 'm' | 'y';
 export type Recurrence = { interval: number; unit: Unit; scheduled: boolean };
 type Dates = { t?: string; due?: string };
 
+export class RecurrenceDateRangeError extends Error {
+  constructor() {
+    super('The next recurrence falls outside the supported date range.');
+  }
+}
+
 export function parseRecurrence(value: string): Recurrence | undefined {
   const match = /^(\+?)([1-9]\d*)([dwmy])$/u.exec(value);
   if (!match) return;
@@ -21,7 +27,7 @@ function format(date: Date): string {
   if (Number.isFinite(date.getTime()) && date.getUTCFullYear() >= 1 && date.getUTCFullYear() <= 9999) {
     return date.toISOString().slice(0, 10);
   }
-  throw new Error('The next recurrence falls outside the supported date range.');
+  throw new RecurrenceDateRangeError();
 }
 
 export function shiftCalendarDays(value: string, days: number): string {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-import { canWriteCalendar } from './calendars.ts';
-import type { CalendarAccount } from './calendars.ts';
+import { calendarCollectionKey, canWriteCalendar } from './calendars.ts';
+import type { CalendarAccount, CalendarCollection } from './calendars.ts';
 import type { EventResource } from './calendarEvents.ts';
 import { isStrongEtag } from './etag.ts';
 import { CalDavError } from './discovery.ts';
@@ -27,18 +27,44 @@ export type CalendarCacheStore = {
   update(edit: (cache: CalendarCache) => CalendarCache, editingUrl?: string): Promise<CalendarCache>;
 };
 
+/** Keep event resource URLs and ETags intact when a collection is rediscovered under another spelling. */
+export function withCurrentCalendarAddresses(cache: CalendarCache, calendars: readonly CalendarCollection[]): CalendarCache {
+  const selected = new Map(calendars.map(({ url }) => [calendarCollectionKey(url), url]));
+  const address = (url: string) => selected.get(calendarCollectionKey(url)) ?? url;
+  const resource = (entry: EventResource) => {
+    const calendar = address(entry.calendar);
+    return entry.calendar === calendar ? entry : { ...entry, calendar };
+  };
+  const resources = cache.resources.map(resource);
+  const changes = cache.changes.map((entry) => {
+    const calendar = address(entry.calendar);
+    const base = entry.base && resource(entry.base);
+    const server = entry.conflict?.server && resource(entry.conflict.server);
+    if (calendar === entry.calendar && base === entry.base && server === entry.conflict?.server) return entry;
+    return { ...entry, calendar, base, ...(entry.conflict && { conflict: { ...entry.conflict, server: server ?? null } }) };
+  });
+  const renamed = cache.calendars.some((url) => address(url) !== url);
+  const versions = cache.versions && Object.fromEntries(Object.entries(cache.versions).filter(([url]) => address(url) === url));
+  if (!renamed && (!versions || Object.keys(versions).length === Object.keys(cache.versions ?? {}).length) &&
+      resources.every((entry, index) => entry === cache.resources[index]) &&
+      changes.every((entry, index) => entry === cache.changes[index])) return cache;
+  return { ...cache, calendars: [...new Set(cache.calendars.map(address))], resources, changes, versions };
+}
+
 export type CalendarWritePolicy = (calendar: string) => {
   matchesWrite: (received: string | null, sent: string | null) => boolean;
   versionOnly?: boolean;
 } | undefined;
 
 function canQueue(account: CalendarAccount, url: string) {
-  return account.calendars.some((calendar) => calendar.url === url && calendar.visible && canWriteCalendar(calendar));
+  return account.calendars.some((calendar) =>
+    calendarCollectionKey(calendar.url) === calendarCollectionKey(url) && calendar.visible && canWriteCalendar(calendar));
 }
 
 /** Changes already waiting are sent even after their calendar is hidden: hiding only changes what is shown. */
 function canSend(account: CalendarAccount, url: string) {
-  return account.calendars.some((calendar) => calendar.url === url && canWriteCalendar(calendar));
+  return account.calendars.some((calendar) =>
+    calendarCollectionKey(calendar.url) === calendarCollectionKey(url) && canWriteCalendar(calendar));
 }
 
 function withResource(cache: CalendarCache, url: string, remote: EventResource | null): CalendarCache {
@@ -66,7 +92,7 @@ export function cancelQueuedTransferCreate(store: CalendarCacheStore, url: strin
   return store.update((cache) => {
     const pending = cache.changes.find((item) => item.url === url);
     if (!pending) return cache;
-    if (pending.calendar !== calendar || pending.base || !sameCalendarData(pending.data, data) ||
+    if (calendarCollectionKey(pending.calendar) !== calendarCollectionKey(calendar) || pending.base || !sameCalendarData(pending.data, data) ||
         (pending.attempt && !sameCalendarData(pending.attempt.data, data))) {
       throw new Error('This event has an independent calendar change. Review it before stopping the transfer.');
     }
@@ -95,13 +121,16 @@ export async function refreshCalendarEventVersion(
     if (cache.changes.some(({ url }) => url === source.url)) {
       throw new Error('This event has a pending change. Open it again after syncing.');
     }
-    const resource = cache.resources.find(({ calendar, url }) => calendar === source.calendar && url === source.url);
+    const resource = cache.resources.find(({ calendar, url }) =>
+      calendarCollectionKey(calendar) === calendarCollectionKey(source.calendar) && url === source.url);
     if (!resource) throw new Error('This event is no longer available.');
     return resource;
   }
   const before = currentResource(await store.read());
   if (isStrongEtag(before.etag)) return before;
-  const remote = await readCalendarEvent(transport, source.calendar, source.url);
+  const calendar = account.calendars.find(({ url }) =>
+    calendarCollectionKey(url) === calendarCollectionKey(before.calendar))?.url ?? before.calendar;
+  const remote = await readCalendarEvent(transport, calendar, source.url);
   if (!remote) throw new Error('This event is no longer on the server.');
   if (!remote.etag) throw new Error('The server did not provide the version PlainDo needs to save changes safely.');
   await store.update((cache) => {
@@ -253,7 +282,9 @@ export async function flushCalendarChanges(
   writePolicy?: CalendarWritePolicy,
 ) {
   const errors = new Set<string>();
-  const cache = await store.read();
+  const current = await store.read();
+  const cache = withCurrentCalendarAddresses(current, account.calendars) === current
+    ? current : await store.update((latest) => withCurrentCalendarAddresses(latest, account.calendars));
   for (const change of cache.changes) {
     if (!canStartWrite(change.url)) continue;
     if (change.conflict) {

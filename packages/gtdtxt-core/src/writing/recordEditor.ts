@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import { isCalendarDate, readRecords } from '../models/collection.ts';
 import type { Collection, LocatedRecord } from '../models/collection.ts';
-import { attachmentPath, fileLinkForPath } from '../models/attachments.ts';
+import { attachmentPath, decodeLinkValue as decodeFileLink, fileLinkForPath } from '../models/attachments.ts';
 import { collectionFiles, listNames } from '../models/document.ts';
 import type { CollectionFile, GtdRecord, Metadata } from '../models/document.ts';
 import { parseDocument, parseRecord } from '../parser/parseDocument.ts';
@@ -72,13 +72,18 @@ export function incompatibleFields(record: GtdRecord | null, destination: Editab
   ) ?? [];
 }
 
+function nativeFileFieldValue(value: string) {
+  const path = decodeFileLink(value);
+  return /[\r\n\u0000\u2028\u2029]/u.test(path) ? value : path;
+}
+
 export function fieldValue(record: GtdRecord | null, field: Field): string {
   switch (field) {
     case 'projects': return record?.projects.join(' ') ?? '';
     case 'contexts': return record?.contexts.join(' ') ?? '';
     case 'priority': return record?.priority ?? '';
-    case 'url':
-    case 'file': return values(record, field).map(decodeLinkValue).join('\n');
+    case 'url': return values(record, field).map(decodeLinkValue).join('\n');
+    case 'file': return values(record, field).map(nativeFileFieldValue).join('\n');
     default: return displayMetadataValue(field, values(record, field)[0] ?? '');
   }
 }
@@ -252,9 +257,16 @@ export function draftRecordLine(
       if (!sameItems(current, wanted)) body = replaceTokens(body, current, wanted, isContextToken);
       continue;
     }
+    const stored = values(record, field);
+    const current = stored.map((entry) => `${field}:${entry}`);
     const entries = (field === 'url' || field === 'file' ? linkEntries(value) : [value.trim()].filter(Boolean))
-      .map((entry) => `${field}:${encodeMetadataValue(field, entry)}`);
-    const current = values(record, field).map((entry) => `${field}:${entry}`);
+      .map((entry) => {
+        if (field !== 'file') return `${field}:${encodeMetadataValue(field, entry)}`;
+        const index = stored.findIndex((value) => nativeFileFieldValue(value) === entry);
+        // Keep the original spelling of a retained file link, including legacy escapes.
+        if (index >= 0) return `file:${stored.splice(index, 1)[0]}`;
+        return `file:${encodeMetadataValue('file', entry)}`;
+      });
     if (field === 'url' || field === 'file') {
       if (!sameItems(current, entries)) body = replaceTokens(body, current, entries, (token) => metadataToken(token)?.key === field);
       continue;

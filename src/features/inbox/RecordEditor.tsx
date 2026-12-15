@@ -11,7 +11,7 @@ import {
 import type { EditableFile, Fields, RelationshipDraft } from '../../application/recordEditor.ts';
 import type { LocatedRecord } from '../../core/models/collection.ts';
 import type { AttachmentUpload } from '../../core/models/attachments.ts';
-import { attachmentPath, fileLinkForPath, linkablePath } from '../../core/models/attachments.ts';
+import { attachmentPath, fileLinkForPath, normalizeAttachmentPath } from '../../core/models/attachments.ts';
 import { isSavedContext } from '../../core/models/contexts.ts';
 import { parseRecord } from '../../core/parser/parseDocument.ts';
 import { energyLevels, isEnergyContext } from '../../core/rules/energy.ts';
@@ -323,14 +323,14 @@ export function RecordEditor({
           })}
         </ul>}
         {attachments && <AttachmentEditorControls paths={filePaths} staged={staged} onAdd={(path, file) => {
-          if (filePaths.some((value) => linkablePath(value) === path)) return;
-          setFields((previous) => ({ ...previous, file: [...filePaths, path].join('\n') }));
+          const literal = attachmentPath(path);
+          if (!literal || filePaths.some((value) => normalizeAttachmentPath(value) === literal)) return;
+          setFields((previous) => ({ ...previous, file: [...filePaths, literal].join('\n') }));
           if (file) setStaged((previous) => [...previous, { id: file.id, path, state: 'queued' }]);
         }} />}
-        {checklists && <ChecklistLinkControl files={checklists.files} linked={filePaths.flatMap((path) => attachmentPath(path) ?? [])} onLink={(path) => {
-          const link = fileLinkForPath(path);
-          if (link && !filePaths.some((value) => linkablePath(value) === link)) {
-            setFields((previous) => ({ ...previous, file: [...filePaths, link].join('\n') }));
+        {checklists && <ChecklistLinkControl files={checklists.files} linked={filePaths.flatMap((path) => normalizeAttachmentPath(path) ?? [])} onLink={(path) => {
+          if (fileLinkForPath(path) && !filePaths.some((value) => normalizeAttachmentPath(value) === path)) {
+            setFields((previous) => ({ ...previous, file: [...filePaths, path].join('\n') }));
           }
         }} />}
       </section>

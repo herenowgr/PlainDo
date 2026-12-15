@@ -15,7 +15,7 @@ import { CalendarConflicts, CalendarMoveStatus, CalendarSyncStatus } from './Cal
 import type { CalendarSync } from './useCalendarSync.ts';
 import { EventEditor, eventEditRestriction } from './EventEditor.tsx';
 import { CalendarWeek } from './CalendarWeek.tsx';
-import { CalendarVisibilityButton } from './CalendarVisibility.tsx';
+import { CalendarVisibilityButton, DesktopCalendarVisibility } from './CalendarVisibility.tsx';
 import { CalendarConnection } from './CalendarHome.tsx';
 import { usePullToRefresh } from '../webdav/usePullToRefresh.ts';
 
@@ -182,15 +182,22 @@ export function CalendarEvents({ account, sync, onClose, trigger, searchResult, 
         {(Object.entries(modes) as [Mode, string][]).map(([key, label]) => <button key={key} type="button" className="text-button"
           aria-pressed={mode === key} onClick={() => { if (key !== mode) { setDayOrigin(undefined); setMode(key); } }}>{label}</button>)}
       </nav>
-      <CalendarVisibilityButton />
-      <div className="calendar-range">
+      {inline ? <DesktopCalendarVisibility manage /> : <CalendarVisibilityButton />}
+      {inline ? <div className="desktop-calendar-range">
+        <h3 ref={period} tabIndex={-1} aria-current={currentDay ? 'date' : undefined}>{title}</h3>
+        <div className="record-controls">
+          <button type="button" className="desktop-icon-button" aria-label="Previous period" onClick={() => navigate(-1)}><ArrowLeft aria-hidden size={16} /></button>
+          <button type="button" className="text-button" onClick={() => setDate(today)}>Today</button>
+          <button type="button" className="desktop-icon-button" aria-label="Next period" onClick={() => navigate(1)}><ArrowRight aria-hidden size={16} /></button>
+        </div>
+      </div> : <div className="calendar-range">
         <button type="button" className="text-button calendar-nav" aria-label="Previous period" onClick={() => navigate(-1)}><ArrowLeft aria-hidden size={18} /></button>
         <h3 ref={period} tabIndex={-1} aria-current={currentDay ? 'date' : undefined}>
           {currentDay && <span className="calendar-current-label">Today · </span>}{title}
         </h3>
         <button type="button" className="text-button calendar-nav" aria-label="Next period" onClick={() => navigate(1)}><ArrowRight aria-hidden size={18} /></button>
-      </div>
-      {(mode === 'agenda' || mode === 'day') && <div className="calendar-view-actions">
+      </div>}
+      {!inline && (mode === 'agenda' || mode === 'day') && <div className="calendar-view-actions">
         <label>Date <input type="date" value={date}
           onChange={(event) => { if (event.currentTarget.value) setDate(event.currentTarget.value); }} /></label>
       </div>}

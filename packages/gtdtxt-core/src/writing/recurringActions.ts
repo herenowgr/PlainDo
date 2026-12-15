@@ -3,7 +3,8 @@ import { isCalendarDate } from '../models/collection.ts';
 import { weeklyReview, weeklyReviewDate, weeklyReviewRun } from '../models/weeklyReview.ts';
 import type { LocatedRecord } from '../models/collection.ts';
 import { dependencyIds, indexIdentities, metadataValues, newRecordId, recordKey } from '../rules/relationships.ts';
-import { nextOccurrenceDates, parseRecurrence, shiftCalendarDays } from '../rules/recurrence.ts';
+import { nextOccurrenceDates, parseRecurrence, RecurrenceDateRangeError, shiftCalendarDays } from '../rules/recurrence.ts';
+import type { Recurrence } from '../rules/recurrence.ts';
 import { metadataToken } from '../parser/tokens.ts';
 import { archiveFields, rewriteTokens, stripPrefix } from '../serializer/recordText.ts';
 
@@ -19,12 +20,13 @@ function oneValue(row: LocatedRecord, key: string): string | undefined {
  * `rec:` that cannot repeat. Completion is never blocked by this: the record
  * closes and the `rec:` field stays in the archived line.
  */
-export function recurrenceIssue(row: LocatedRecord): string | undefined {
-  return recurrenceProblem(row)?.message;
+export function recurrenceIssue(row: LocatedRecord, completedOn?: string, descendants?: readonly LocatedRecord[]): string | undefined {
+  return recurrenceProblem(row, completedOn, descendants)?.message;
 }
 
 /** A short label for the list row, and the full explanation for the completion panel. */
-export function recurrenceProblem(row: LocatedRecord): { label: string; message: string } | undefined {
+export function recurrenceProblem(row: LocatedRecord, completedOn?: string, descendants: readonly LocatedRecord[] = []):
+  { label: string; message: string } | undefined {
   const value = oneValue(row, 'rec');
   if (value === undefined) return;
   const schedule = parseRecurrence(value);
@@ -46,6 +48,18 @@ export function recurrenceProblem(row: LocatedRecord): { label: string; message:
     return { label: 'Strict repeat needs a start or due date',
       message: 'This strict repeat has no start or due date. No next occurrence will be created.' };
   }
+  if (completedOn && isCalendarDate(completedOn)) {
+    try {
+      const { shift } = projectRoot(row, completedOn, schedule, weeklyReview(row));
+      for (const child of descendants) projectChild(child, shift);
+    } catch (error) {
+      if (error instanceof RecurrenceDateRangeError) {
+        return { label: 'Repeat date out of range',
+          message: 'The next repeat date is outside the supported range. No next occurrence will be created.' };
+      }
+      // Other issues in the tree are validated when preparing the successor.
+    }
+  }
 }
 
 function actionDates(row: LocatedRecord) {
@@ -57,6 +71,22 @@ function actionDates(row: LocatedRecord) {
     throw new Error('Resolve the invalid recurrence date first.');
   }
   return dates;
+}
+
+function projectRoot(root: LocatedRecord, completedOn: string, schedule: Recurrence, review: ReturnType<typeof weeklyReview>) {
+  const projected = nextOccurrenceDates(actionDates(root), completedOn, schedule);
+  if (!review || (projected.dates.due ?? projected.dates.t!) > completedOn) return projected;
+  const date = weeklyReviewDate(completedOn, review.day, true);
+  const shift = (Date.parse(date) - Date.parse(review.date)) / 86_400_000;
+  return { dates: { t: date, due: projected.dates.due ? date : undefined }, shift };
+}
+
+function projectChild(row: LocatedRecord, shift: number) {
+  const prior = actionDates(row);
+  return {
+    t: prior.t && shiftCalendarDays(prior.t, shift),
+    due: prior.due && shiftCalendarDays(prior.due, shift),
+  };
 }
 
 export function cloneRecurringTree(
@@ -97,23 +127,14 @@ export function cloneRecurringTree(
     generated.add(replacement);
   }
 
-  const projected = nextOccurrenceDates(actionDates(root), completedOn, schedule);
-  const nextRoot = review && (projected.dates.due ?? projected.dates.t!) <= completedOn ? (() => {
-    const date = weeklyReviewDate(completedOn, review.day, true);
-    const shift = (Date.parse(date) - Date.parse(review.date)) / 86_400_000;
-    return { dates: { t: date, due: projected.dates.due ? date : undefined }, shift };
-  })() : projected;
+  const nextRoot = projectRoot(root, completedOn, schedule, review);
   return tree.map((row) => {
     const { creationDate, closureDate, status } = row.record;
     const archival = status !== 'open';
     const priority = archival ? oneValue(row, 'pri') : row.record.priority;
     if (priority && !/^[A-Z]$/u.test(priority)) throw new Error('Resolve the invalid archived priority first.');
     const prefix = archival ? ['x', closureDate, creationDate] : [priority && `(${priority})`, creationDate];
-    const prior = actionDates(row);
-    const dates = row === root ? nextRoot.dates : {
-      t: prior.t && shiftCalendarDays(prior.t, nextRoot.shift),
-      due: prior.due && shiftCalendarDays(prior.due, nextRoot.shift),
-    };
+    const dates = row === root ? nextRoot.dates : projectChild(row, nextRoot.shift);
 
     const added = new Set<string>();
     const body = rewriteTokens(stripPrefix(row.raw, prefix), (token) => {

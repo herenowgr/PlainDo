@@ -14,8 +14,6 @@ export function DesktopCalendarMove({ close, children }: { close: () => void; ch
   }}>{children}</dialog>;
 }
 
-export const recordDragType = 'application/x-plaindo-record';
-
 export function DesktopMove<T extends string>({ destinations, close, choose, children }: {
   destinations: ReadonlyArray<{ value: T; label: string }>;
   close: () => void;

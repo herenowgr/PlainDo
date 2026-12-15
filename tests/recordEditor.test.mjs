@@ -5,6 +5,7 @@ import {
   canMoveRecordTo, draftActionContexts, draftRecordLine, editableFields, fieldValue, incompatibleFields, projectSuggestion, saveRecord,
 } from '../src/application/recordEditor.ts';
 import { emptyCollection, readRecords } from '../src/core/models/collection.ts';
+import { attachmentPath } from '../src/core/models/attachments.ts';
 
 const today = '2026-12-11';
 
@@ -37,6 +38,18 @@ test('project editor round-trips multiple file links, including checklists', () 
   const [saved] = readRecords(collection);
   assert.equal(fieldValue(saved.record, 'file'), links);
   assert.deepEqual(saved.record.projects, ['athens']);
+});
+
+test('file fields round-trip literal percent sequences while retaining existing link tokens', () => {
+  const original = '2026-12-11 Plan Athens +athens file:files/Travel%2dnotes.pdf';
+  const [source] = readRecords({ ...emptyCollection(), 'projects.txt': original });
+  const links = 'files/Travel-notes.pdf\nfiles/Plan%41 notes.pdf';
+  const raw = draftRecordLine(original, source.record.description, { file: links });
+  assert.match(raw, /file:files\/Travel%2dnotes\.pdf file:files\/Plan%2541%20notes\.pdf/u);
+  const [updated] = readRecords({ ...emptyCollection(), 'projects.txt': raw });
+  assert.equal(fieldValue(updated.record, 'file'), links);
+  assert.deepEqual(updated.record.metadata.filter(({ key }) => key === 'file').map(({ value }) => attachmentPath(value)),
+    links.split('\n'));
 });
 
 test('links actions to projects while keeping Inbox clarification available', () => {

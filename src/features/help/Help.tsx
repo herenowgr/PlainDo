@@ -104,7 +104,8 @@ export function Help({ storage, onBack }: { storage?: StorageProvider; onBack: (
         <p><b>Start date:</b> the action appears in Next Actions from that day. <b>Due date:</b> the last day; overdue items are marked.</p>
         <p><b>Repeat:</b> every so many days, weeks, months or years, counted <b>After completion</b> or <b>On schedule</b>.
           Completing a repeating action creates the next one. Cancelling it does not.</p>
-        <p>An invalid or repeated start or due date prevents a new occurrence. A monthly or yearly repeat that lands
+        <p>An invalid or repeated start or due date, or a next date outside the supported range, prevents a new occurrence.
+          You can still complete the action. A monthly or yearly repeat that lands
           in a shorter month uses its last day. An on-schedule repeat then continues from the saved date.</p>
         <p>On Android, <b>Settings → Notifications</b> can remind you of due items around 9:00 and of ticklers when they reach Inbox.
           Both are off until you turn them on.</p>
@@ -117,14 +118,14 @@ export function Help({ storage, onBack }: { storage?: StorageProvider; onBack: (
           Under <b>Appearance</b> you pick a color and an icon for the view.</p>
       </Topic>
       <Topic title="Calendar">
-        <p>From <b>Connect calendar</b>, choose <b>Android calendars</b> or <b>CalDAV</b>. For CalDAV, choose the calendars to show and tap <b>Done</b> to start syncing. Home shows today’s count. Open Calendar for the Day, Week, Month or Agenda view.</p>
+        <p>From <b>Connect calendar</b>, choose <b>Android calendars</b> or <b>CalDAV</b>. Enter your CalDAV account URL to find its calendars, or enter a specific calendar URL to connect just that calendar. Choose what to show and tap <b>Done</b> to start syncing. Home shows today’s count. Open Calendar for the Day, Week, Month or Agenda view.</p>
         <p>To refresh calendars, pull down from the top of the Calendar view and release when prompted, or use <b>Settings → Calendar → Sync now</b>.</p>
         <p>If a CalDAV refresh is incomplete, PlainDo keeps previously saved events it could not verify and tries again on the next sync.</p>
         <p>On Android, the event editor uses 24-hour time for the start and end of an event.</p>
         <p>To move a standalone event, choose another writable <b>Calendar</b> while editing and tap <b>Save event</b>. The move stays pending until the destination saves the event. If the move stalls, open Calendar to see the reason or stop it.</p>
         <p>Allow Android calendar access to choose calendars available on your device, including Google Calendar when it syncs to Android. You can also create a device-only calendar. Use <b>Calendars</b> to choose what to show. Open <b>Manage calendars</b> there to set the writable <b>Default calendar</b> or <b>Add calendar</b>.</p>
         <p>In writable Android calendars you can create repeating events and choose <b>This event</b> or <b>All events</b> when editing or deleting a series. In <b>More details → Repeat</b>, set the frequency and how often it repeats. Invitations open for viewing. Android syncs its own calendars. PlainDo syncs direct CalDAV connections separately.</p>
-        <p>In <b>More details → Reminders</b>, set up to three alerts. Choose <b>At start</b> or a time before the event. <b>Custom</b> takes a number and lets you choose minutes, hours or days.</p>
+        <p>In <b>More details → Reminders</b>, choose <b>At start</b> or a time before the event. <b>Custom</b> takes a number in minutes, hours or days. Use <b>Add reminder</b> to set up to three alerts and <b>No reminder</b> to remove one.</p>
         <p>To turn a list item into an event, use <b>Move to → Calendar</b>. If a writable calendar is needed, choose one there and continue with the same item. You can move a single editable event back to a list. PlainDo keeps the source until it confirms the destination. Hiding a calendar leaves an active transfer running.</p>
       </Topic>
       <Topic title="Files and checklists">

@@ -35,11 +35,11 @@ export function isDescriptionToken(token: string): boolean {
   return !isProjectToken(token) && !isContextToken(token) && !isMetadataToken(token);
 }
 
-// Text values (such as `who:`) store spaces as `_`; `file:` and `url:` use `%20`.
+// Text values store spaces as `_`. Links use `%20`. Native file paths also escape literal percent signs.
 export const encodedLinkKeys = new Set(['file', 'url']);
 
 export function encodeMetadataValue(key: string, value: string): string {
-  const trimmed = value.trim();
+  const trimmed = key === 'file' ? value.trim().replace(/%/gu, '%25') : value.trim();
   if (encodedLinkKeys.has(key)) return trimmed.replace(/\s/gu, (space) => space === ' ' ? '%20' : encodeURIComponent(space));
   return trimmed.replace(/\s+/gu, '_');
 }

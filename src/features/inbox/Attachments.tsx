@@ -231,7 +231,7 @@ export function AttachmentEditorControls({ paths, staged, onAdd }: {
   const [error, setError] = useState('');
   if (!context) return null;
   const { service } = context;
-  const linkedPaths = new Set(paths.flatMap((path) => linkablePath(path) ?? []));
+  const linkedPaths = new Set(paths.flatMap((path) => fileLinkForPath(path) ?? []));
   async function pick(path?: string) {
     setBusy(true);
     setError('');

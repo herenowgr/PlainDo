@@ -63,6 +63,31 @@ function fixture() {
   return { store, server, sync, seed, requests, controls, transport };
 }
 
+test('a queued conditional edit follows the rediscovered collection spelling and preserves the resource URL', async () => {
+  const f = fixture();
+  const original = f.seed('keep-version', 'Old title');
+  await f.sync();
+  const edited = data('keep-version', 'New title');
+  await queueCalendarEvent(f.store, account, { source: original, data: edited });
+  await f.store.update((cache) => ({ ...cache, versions: { [personal]: 'old-version' } }));
+  const address = personal.slice(0, -1);
+  const renamed = { calendars: [{ ...account.calendars[0], url: address }] };
+  const strictTransport = async (request) => {
+    assert.equal(request.calendar, address);
+    assert.equal(request.url, original.url);
+    return f.transport(request);
+  };
+  const result = await flushCalendarChanges(f.store, renamed, strictTransport);
+  assert.equal(result.errors.size, 0);
+  assert.deepEqual(f.requests.find(({ method }) => method === 'PUT'), {
+    method: 'PUT', calendar: address, url: original.url, etag: original.etag, body: edited,
+  });
+  const cache = await f.store.read();
+  assert.deepEqual(cache.changes, []);
+  assert.equal(cache.resources[0].calendar, address);
+  assert.equal(cache.versions[personal], undefined);
+});
+
 test('opening an unversioned event obtains a strong ETag and saves with it after another unversioned refresh', async () => {
   const f = fixture();
   const server = f.seed('version', 'Original title');

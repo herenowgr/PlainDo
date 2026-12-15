@@ -177,10 +177,10 @@ export function CalendarHome({ settings = false, shortcutClose, reviewRange, con
 export function CalendarConnection({ onClose, onDone, onCalDavConnected, trigger, initial = 'sources', needsWritable = false }: {
   onClose: () => void; onDone: () => void; trigger: HTMLButtonElement | null;
   onCalDavConnected?: (account: CalendarAccount) => void;
-  initial?: 'sources' | 'android'; needsWritable?: boolean;
+  initial?: 'sources' | 'android' | 'caldav'; needsWritable?: boolean;
 }) {
   const calendar = useCalendar();
-  const [screen, setScreen] = useState(initial as 'sources' | 'android' | 'caldav');
+  const [screen, setScreen] = useState(initial);
   const [discovered, setDiscovered] = useState<CalendarAccount>();
   const [blocked, setBlocked] = useState(false);
   const [problem, setProblem] = useState('');
@@ -230,7 +230,7 @@ export function CalendarConnection({ onClose, onDone, onCalDavConnected, trigger
         calendar.caldav.add(saved);
         if (onCalDavConnected) onCalDavConnected(saved);
         else onDone();
-      }} onClose={() => setScreen('sources')} />;
+      }} onClose={initial === 'caldav' ? onClose : () => setScreen('sources')} />;
   }
 
   const canContinue = discovered && (!needsWritable || discovered.calendars.some((entry) => entry.visible && canWriteCalendar(entry)));

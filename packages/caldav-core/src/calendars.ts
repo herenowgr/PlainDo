@@ -30,6 +30,11 @@ export type CalendarAccount = CalendarSettings & {
 
 const calendarColors = ['#17666d', '#a23b76', '#3859b7', '#a45316', '#437223', '#74479c', '#9c3e42', '#286d95'];
 
+/** Identity for collection comparisons. Requests still use the server's selected URL. */
+export function calendarCollectionKey(url: string) {
+  return url.replace(/\/$/u, '');
+}
+
 export function calendarDisplayColor(calendar: CalendarCollection) {
   return calendar.color ?? calendar.localColor;
 }
@@ -87,15 +92,17 @@ export function updateCalendarSettings(
     return { ...calendar, localColor };
   });
   const writable = colored.filter((calendar) => calendar.visible && canWriteCalendar(calendar));
-  return { calendars: colored, defaultCalendar: writable.find(({ url }) => url === defaultCalendar)?.url ?? writable[0]?.url ?? null,
+  const preferred = defaultCalendar === null ? undefined
+    : writable.find(({ url }) => calendarCollectionKey(url) === calendarCollectionKey(defaultCalendar));
+  return { calendars: colored, defaultCalendar: preferred?.url ?? writable[0]?.url ?? null,
     ...(defaultSelectedAt === undefined ? {} : { defaultSelectedAt }) };
 }
 
 export function mergeDiscoveredCalendars(discovered: CalendarCollection[], previous?: CalendarSettings,
   reserved: readonly string[] = []): CalendarSettings {
-  const saved = new Map(previous?.calendars.map((calendar) => [calendar.url, calendar]));
+  const saved = new Map(previous?.calendars.map((calendar) => [calendarCollectionKey(calendar.url), calendar]));
   const calendars = discovered.map((calendar) => {
-    const preference = saved.get(calendar.url);
+    const preference = saved.get(calendarCollectionKey(calendar.url));
     if (!preference) return calendar;
     return { ...calendar, visible: preference.visible, mode: preference.mode, localColor: preference.localColor };
   });
@@ -112,7 +119,10 @@ export function combineCalendarAccounts(accounts: CalendarAccount[]): CalendarAc
   const preferred = [...accounts].sort((a, b) => (b.defaultSelectedAt ?? 0) - (a.defaultSelectedAt ?? 0))
     .find(({ defaultCalendar }) => defaultCalendar !== null);
   const seen = new Set<string>();
-  const owned = accounts.map((account) => ({ account, calendars: account.calendars.filter(({ url }) => !seen.has(url) && !!seen.add(url)) }));
+  const owned = accounts.map((account) => ({ account, calendars: account.calendars.filter(({ url }) => {
+    const key = calendarCollectionKey(url);
+    return !seen.has(key) && !!seen.add(key);
+  }) }));
   const names = new Map<string, number>();
   for (const { calendars } of owned) for (const { name } of calendars) names.set(name, (names.get(name) ?? 0) + 1);
   const calendars = owned.flatMap(({ account, calendars }) => calendars.map((calendar) => (names.get(calendar.name) ?? 0) > 1

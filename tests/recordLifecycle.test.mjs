@@ -22,6 +22,24 @@ function available(collection) {
   return actionViews(readRecords(collection), today).next.map(({ record }) => record.description);
 }
 
+test('completes a repeat without a successor when a projected date is out of range', () => {
+  const examples = [
+    { source: 'Long interval rec:9007199254740991d\n', title: 'Long interval', name: 'rec:9007199254740991d' },
+    { source: 'End of year due:9999-12-31 rec:+1d\n', title: 'End of year', name: 'rec:+1d' },
+    { source: 'Long-running parent rec:1d id:root\nSubtask parent:root due:9999-12-31\n',
+      title: 'Long-running parent', name: 'rec:1d', descendants: 'complete' },
+  ];
+  for (const { source, title, name, descendants } of examples) {
+    const collection = { ...emptyCollection(), 'todo.txt': source };
+    const selected = item(collection, title);
+    assert.match(closureImpact(collection, selected, today).recurrenceWarning, /No next occurrence/u);
+    const closed = finish(collection, title, 'completed', { descendants });
+    assert.equal(closed['todo.txt'], '');
+    assert.ok(closed['done.txt'].includes(name));
+    assert.equal(item(closed, title).record.status, 'completed');
+  }
+});
+
 test('completes and restores a prerequisite with its original ID, priority and dates', () => {
   const collection = {
     ...emptyCollection(),

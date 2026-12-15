@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { calendarAccountLabel, combineCalendarAccounts, updateCalendarSettings } from '../../calendar/calendars.ts';
+import { calendarAccountLabel, calendarCollectionKey, combineCalendarAccounts, updateCalendarSettings } from '../../calendar/calendars.ts';
 import type { CalendarAccount, CalendarCollection } from '../../calendar/calendars.ts';
 import { removeBrokenCalDavAccount, saveCalendarSelection, savedCalDavAccounts } from '../../platform/caldav.ts';
 import { loadAndroidCalendar, saveAndroidCalendar } from '../../platform/androidCalendar.ts';
@@ -170,7 +170,8 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   const loading = accounts === undefined || android === undefined;
   const account = useStable(connected.map((source) => source.account!),
     (parts) => combineCalendarAccounts(parts) ?? (loading ? undefined : null), loading);
-  const sourceFor = (calendar: string) => connected.find((source) => source.account?.calendars.some(({ url }) => url === calendar));
+  const sourceFor = (calendar: string) => connected.find((source) =>
+    source.account?.calendars.some(({ url }) => calendarCollectionKey(url) === calendarCollectionKey(calendar)));
   const cache = useCombinedCache(connected);
   const caldavSources = connected.filter((source) => source.account?.provider !== 'android');
   const reminderAccount = useStable(caldavSources.map((source) => source.account!), combineCalendarAccounts);

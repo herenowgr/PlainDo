@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import { invoke } from '@tauri-apps/api/core';
 import type { CalendarAccount } from '../calendar/calendars.ts';
-import { emptyCalendarCache } from '../sync/caldav/offline.ts';
+import { emptyCalendarCache, withCurrentCalendarAddresses } from '../sync/caldav/offline.ts';
 import type { CalendarCache, CalendarCacheStore } from '../sync/caldav/offline.ts';
 import type { CalendarMove } from '../sync/caldav/moves.ts';
 
@@ -63,14 +63,15 @@ export async function updateCalendarMoves(edit: (moves: CalendarMove[], cacheFor
   return document.moves ?? [];
 }
 
-export function calendarCacheStore({ endpoint, username }: CacheAccount): CalendarCacheStore {
+export function calendarCacheStore({ endpoint, username, calendars }: CacheAccount & Partial<Pick<CalendarAccount, 'calendars'>>): CalendarCacheStore {
   const matches = (entry: AccountCache) => entry.endpoint === endpoint && entry.username === username;
-  let lastRead: { revision: number | null; cache: CalendarCache } | undefined;
+  let lastRead: { revision: number | null; raw: CalendarCache; cache: CalendarCache } | undefined;
   const cache = (document: Document | null) => {
     const revision = document?.revision ?? null;
     if (lastRead?.revision === revision) return lastRead.cache;
-    const value = document?.accounts.find(matches) ?? emptyCalendarCache;
-    lastRead = { revision, cache: value };
+    const raw = document?.accounts.find(matches) ?? emptyCalendarCache;
+    const value = calendars ? withCurrentCalendarAddresses(raw, calendars) : raw;
+    lastRead = { revision, raw, cache: value };
     return value;
   };
   return {
@@ -81,7 +82,7 @@ export function calendarCacheStore({ endpoint, username }: CacheAccount): Calend
           source.url === editingUrl || destination.url === editingUrl)) throw new Error('A move is pending for this event.');
         const current = cache(document);
         const updated = edit(current);
-        return updated === current ? document
+        return updated === lastRead?.raw ? document
           : { ...document, accounts: [...document.accounts.filter((entry) => !matches(entry)), { ...updated, endpoint, username }] };
       });
       return cache(document);

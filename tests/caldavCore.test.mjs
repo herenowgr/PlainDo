@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CalDavError, changeCalendarEvent, discoverCalendars, fetchCalendarEvents } from 'caldav-core';
+import { CalDavError, calendarOccurrences, calendarSearchEntries, changeCalendarEvent, createCalendarEvent,
+  discoverCalendars, fetchCalendarEvents } from 'caldav-core';
 
 const base = 'https://calendar.example.test';
 const endpoint = base + '/dav/';
@@ -89,4 +90,45 @@ test('REPORT reads iCalendar without browser globals and stale writes retain the
     assert.equal(request.etag, '"v1"');
     return { status: 412 };
   }, events[0], data.replace('walk', 'visit')), (error) => error instanceof CalDavError && error.status === 412);
+});
+
+test('a cancelled recurrence exception without DTSTART suppresses that occurrence', async () => {
+  const url = personal + 'series.ics';
+  const data = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0',
+    'BEGIN:VEVENT', 'UID:daily', 'DTSTART;VALUE=DATE:20260330', 'RRULE:FREQ=DAILY;COUNT=3',
+    'SUMMARY:Daily meeting', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:daily', 'RECURRENCE-ID;VALUE=DATE:20260331', 'STATUS:CANCELLED', 'END:VEVENT',
+    'END:VCALENDAR', '',
+  ].join('\r\n');
+  const [resource] = await fetchCalendarEvents(async () =>
+    multistatus(entry(url, `<d:getetag>"series"</d:getetag><c:calendar-data>${data}</c:calendar-data>`)), personal);
+  assert.ok(resource);
+  assert.deepEqual(calendarOccurrences(resource, '2026-03-30', '2026-04-02').map(({ date }) => date), ['2026-03-30', '2026-04-01']);
+  assert.deepEqual(calendarSearchEntries(resource).map(({ date }) => date), ['2026-03-30']);
+  assert.doesNotMatch(resource.data, /DTSTART;VALUE=DATE:20260331/u);
+});
+
+test('create retries confirm saved content after a 412 or a lost response', async () => {
+  const data = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:retry', 'DTSTART:20260329T120000Z',
+    'SUMMARY:Requested event', 'END:VEVENT', 'END:VCALENDAR', '',
+  ].join('\r\n');
+  for (const timeout of [false, true]) {
+    const lostResponse = new Error('test timeout');
+    let remote = data.replace('Requested event', 'A different version with the same UID');
+    const requests = [];
+    const transport = async ({ method, create }) => {
+      requests.push(method);
+      if (method === 'GET') return { status: 200, text: remote };
+      assert.equal(create, true);
+      if (timeout) throw lostResponse;
+      return { status: 412 };
+    };
+    await assert.rejects(createCalendarEvent(transport, personal, 'retry', data), (error) =>
+      timeout ? error === lostResponse : error instanceof CalDavError && error.status === 412);
+    assert.deepEqual(requests, ['PUT', 'GET']);
+    remote = data.replaceAll('\r\n', '\n');
+    await createCalendarEvent(transport, personal, 'retry', data);
+  }
 });

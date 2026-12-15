@@ -7,7 +7,7 @@ import type { LucideIcon } from 'lucide-react';
 import { Select } from '../../design/Select.tsx';
 import { isTauri } from '@tauri-apps/api/core';
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { DragEvent, FormEvent, ReactNode } from 'react';
+import type { FormEvent, PointerEvent, ReactNode } from 'react';
 import { version as appVersion } from '../../../package.json';
 import { captureInInbox } from '../../application/inboxFlow.ts';
 import { dueReminderCounts } from '../../application/reminders.ts';
@@ -98,7 +98,7 @@ import { relocateDesktopFile } from '../desktop/relocateFile.ts';
 import { DesktopViewEditor, desktopViewIcon, savedDesktopViewIcons, writeDesktopViewIcon } from '../desktop/DesktopViewEditor.tsx';
 import type { DesktopViewIcon } from '../desktop/DesktopViewEditor.tsx';
 import { readAppearance } from '../../design/appearance.ts';
-import { DesktopCalendarMove, DesktopMove, recordDragType } from '../desktop/DesktopMove.tsx';
+import { DesktopCalendarMove, DesktopMove } from '../desktop/DesktopMove.tsx';
 import { attachmentPath } from '../../core/models/attachments.ts';
 import './preview.css';
 import './views.css';
@@ -224,6 +224,7 @@ function list(name: ListPage) {
 
 function listTitle(name: Exclude<ListPage, 'Home'>): string {
   if (name === 'Next Actions') return name;
+  if (windowsDesktop && name === 'horizons.txt') return 'Horizons of Focus';
   return name === 'todo.txt' ? 'All Actions' : listNames[name];
 }
 
@@ -258,7 +259,7 @@ export function PreviewApp() {
   );
 }
 
-export function CollectionPreview({ initial, store, syncPanel, attachments, checklists: checklistFiles, calendar, calendarSettings, storage }: {
+export function CollectionPreview({ initial, store, syncPanel, attachments, checklists: checklistFiles, calendar, calendarSettings, storage, openDesktopSetup }: {
   initial: JournalDocument;
   /** Where the lists live; Help words its storage topics to match (DS-WORD-01). */
   storage?: StorageProvider;
@@ -268,6 +269,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   checklists?: ChecklistFiles;
   calendar?: ReactNode;
   calendarSettings?: ReactNode;
+  openDesktopSetup?: (reset: boolean, trigger: HTMLButtonElement) => void;
   syncPanel?: (journal: JournalDocument, receive: (journal: JournalDocument) => void, surface: 'home' | 'list' | 'views' | 'settings' | null) => ReactNode;
 }) {
   const [journal, setJournal] = useState(initial);
@@ -285,7 +287,9 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     if (!held) setUndoResume(Date.now() + undoNoticeTimeout());
   };
   const saving = useRef(false);
-  const dragged = useRef<LocatedRecord>(undefined);
+  const dragged = useRef<{ item: LocatedRecord; pointer: number; x: number; y: number; active: boolean;
+    frame: HTMLElement; target?: HTMLElement; opened?: HTMLDetailsElement }>(undefined);
+  const suppressDragClick = useRef(false);
   const [page, setPage] = useState<Page>(list('Home'));
   const [calendarPaneOpen, setCalendarPaneOpen] = useState(true);
   const [contextFilters, setContextFilters] = useState<Record<string, ViewFilters>>({});
@@ -630,7 +634,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   }
 
   useEffect(() => {
-    if (!checklists || page.kind !== 'list' || page.name !== 'Home') return;
+    if (!checklists || (windowsDesktop ? page.kind !== 'checklists' || page.back : page.kind !== 'list' || page.name !== 'Home')) return;
     let active = true;
     void readReviewSession(checklists).then(({ session }) => {
       if (active) setReviewActive(!!session);
@@ -761,12 +765,12 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       return;
     }
     if (destination === 'checklists') { navigate({ kind: 'checklists', back: reviewPage }); return; }
-    if (destination === 'captureInbox' || destination === 'captureIdea') {
+    if (destination === 'captureIdea' || destination === 'captureInbox' && !windowsDesktop) {
       navigate({ kind: 'editor', from: 'Home', destination: destination === 'captureInbox' ? 'inbox.txt' : 'somedaymaybe.txt', returnTo: reviewPage });
       return;
     }
     const name = {
-      inbox: 'inbox.txt', next: 'Next Actions', waiting: 'waitingfor.txt', projects: 'projects.txt', someday: 'somedaymaybe.txt',
+      inbox: 'inbox.txt', captureInbox: 'inbox.txt', next: 'Next Actions', waiting: 'waitingfor.txt', projects: 'projects.txt', someday: 'somedaymaybe.txt',
     }[destination] as ListPage;
     reviewReturn.current = { name, page: reviewPage };
     if (name === 'projects.txt') {
@@ -1064,7 +1068,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       const detail = projectDetails(row, records, actions);
       return { ...row, completionBlock: actions.completionBlock(row),
         needsAttention: detail.needsAttention,
-        reason: detail.reason || (detail.needsAttention ? 'Needs an available action or waiting item' : undefined) };
+        reason: detail.reason || (detail.needsAttention ? windowsDesktop ? 'Needs a next step' : 'Needs an available action or waiting item' : undefined) };
     }) : [];
   const actionOverdue = (row: LocatedRecord) => {
     const due = dueDate(row);
@@ -1176,6 +1180,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   const project = matchingProjects.length === 1 ? matchingProjects[0] : undefined;
   const detail = project ? projectDetails(project, records, actions) : undefined;
   const projectCompletionBlock = project && actions.completionBlock(project);
+  const projectFiles = windowsDesktop && project && detail ? [project, ...detail.available, ...detail.blocked, ...detail.waiting]
+    .map((row) => ({ row, paths: metadataValues(row, 'file') })).filter(({ paths }) => paths.length > 0) : [];
 
   function edit(item: LocatedRecord, from: ListPage, fromProject?: string, returnTo?: QueryPage) {
     if (inTransfer(item)) { setError(transferLock); return; }
@@ -1198,22 +1204,57 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     navigate({ kind: 'chooseMove', from, item, fromProject });
   }
 
-  function startRecordDrag(event: DragEvent) {
+  function startRecordDrag(event: PointerEvent) {
+    suppressDragClick.current = false;
+    if (event.button !== 0 || !event.isPrimary || event.pointerType === 'touch') return;
     const control = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-desktop-record]') : null;
     const row = control && records.find((item) => recordKey(item) === control.dataset.desktopRecord);
-    if (!row || row.record.status !== 'open' || inTransfer(row)) { event.preventDefault(); return; }
-    dragged.current = row;
-    event.dataTransfer.setData(recordDragType, 'record');
-    event.dataTransfer.effectAllowed = 'move';
+    const frame = control?.closest<HTMLElement>('.desktop-frame');
+    if (!control || !frame || !row || row.record.status !== 'open' || inTransfer(row)) return;
+    control.setPointerCapture(event.pointerId);
+    dragged.current = { item: row, pointer: event.pointerId, x: event.clientX, y: event.clientY, active: false, frame };
   }
 
-  function moveDestination(destination: ListPage) {
-    if (destination === 'Home' || destination === 'Next Actions' || destination === 'done.txt') return undefined;
-    const accepts = () => !!dragged.current && dragged.current.file !== destination && canMoveRecordTo(dragged.current.file, destination);
-    return { accepts, drop() {
-      const item = dragged.current;
-      dragged.current = undefined;
-      if (!item || inTransfer(item)) return;
+  function trackRecordDrag(event: PointerEvent) {
+    const drag = dragged.current;
+    if (!drag || drag.pointer !== event.pointerId) return;
+    if (!drag.active && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5) return;
+    drag.active = true;
+    drag.frame.dataset.recordDragging = '';
+    const hit = document.elementFromPoint(event.clientX, event.clientY);
+    const group = hit?.closest<HTMLDetailsElement>('[data-record-drop-group]');
+    if (group && drag.frame.contains(group) && !group.open) { group.open = true; drag.opened = group; }
+    const target = hit?.closest<HTMLElement>('[data-record-drop-list], [data-record-drop-date]');
+    const destination = target?.dataset.recordDropList as EditableFile | undefined;
+    const allowed = target && drag.frame.contains(target) && (!destination ||
+      (drag.item.file !== destination && canMoveRecordTo(drag.item.file, destination))) ? target : undefined;
+    if (allowed === drag.target) return;
+    drag.target?.removeAttribute('data-record-drop-over');
+    allowed?.setAttribute('data-record-drop-over', '');
+    drag.target = allowed;
+  }
+
+  function endRecordDrag(event: PointerEvent, commitDrop = false) {
+    const drag = dragged.current;
+    if (!drag || drag.pointer !== event.pointerId) return;
+    if (commitDrop && drag.active) trackRecordDrag(event);
+    dragged.current = undefined;
+    drag.frame.removeAttribute('data-record-dragging');
+    drag.target?.removeAttribute('data-record-drop-over');
+    if (drag.opened) drag.opened.open = false;
+    if (!drag.active) return;
+    suppressDragClick.current = true;
+    if (!commitDrop || !drag.target || inTransfer(drag.item)) return;
+    const { recordDropList, recordDropDate, recordDropStart, recordDropQuarters, recordDropSlot } = drag.target.dataset;
+    if (recordDropDate) {
+      const quarter = Math.max(0, Math.min(Number(recordDropQuarters) - 1,
+        Math.floor((event.clientY - drag.target.getBoundingClientRect().top) / Number(recordDropSlot))));
+      const minute = Number(recordDropStart) + quarter * 15;
+      const time = `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+      dropOnCalendar(drag.item, recordDropDate, time);
+    } else if (recordDropList) {
+      const item = drag.item;
+      const destination = recordDropList as EditableFile;
       try {
         const collection = saveRecord(state.collection, { source: item, destination, raw: item.raw });
         void commit(collection, `Moved to ${listNames[destination]}`, page);
@@ -1221,7 +1262,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         navigate({ kind: 'editor', item, destination, from: currentList ?? item.file,
           focusField: failure instanceof FieldError ? failure.field : undefined });
       }
-    } };
+    }
   }
 
   function openCalendarTransfer(movePage: Extract<Page, { kind: 'chooseMove' }>, trigger: HTMLButtonElement | null) {
@@ -1232,10 +1273,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     } catch (failure) { if (failure instanceof Error) setError(failure.message); }
   }
 
-  function dropOnCalendar(date: string, time: string) {
-    const item = dragged.current;
-    dragged.current = undefined;
-    if (!item || inTransfer(item) || !canMoveToCalendar) return;
+  function dropOnCalendar(item: LocatedRecord, date: string, time: string) {
+    if (!canMoveToCalendar) return;
     try {
       transferableRecord(state.collection, item, true);
       navigate({ kind: 'moveToCalendar', from: currentList ?? item.file, item, date, time });
@@ -1319,7 +1358,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       } else {
         const reason = actions.completionBlock(item);
         if (reason) throw new Error(reason);
-        const impact = closureImpact(state.collection, item);
+        const impact = closureImpact(state.collection, item, today);
         if (!impact.descendants && item.file !== 'projects.txt' && !impact.recurrenceWarning) {
           applyClose(item, 'completed', from, fromProject);
         } else {
@@ -1432,13 +1471,19 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
 
   const workspace = (
     <main className="shell workspace" ref={shell} inert={desktopEditor || undefined}
-      onDragStart={windowsDesktop ? startRecordDrag : undefined} onDragEnd={windowsDesktop ? () => { dragged.current = undefined; } : undefined}>
+      onPointerDown={windowsDesktop ? startRecordDrag : undefined} onPointerMove={windowsDesktop ? trackRecordDrag : undefined}
+      onPointerUp={windowsDesktop ? (event) => endRecordDrag(event, true) : undefined}
+      onPointerCancel={windowsDesktop ? (event) => endRecordDrag(event) : undefined}
+      onLostPointerCapture={windowsDesktop ? (event) => endRecordDrag(event) : undefined}
+      onClickCapture={windowsDesktop ? (event) => {
+        if (suppressDragClick.current && event.detail) { event.preventDefault(); event.stopPropagation(); suppressDragClick.current = false; }
+      } : undefined}>
       <div className="page-content" ref={content}>
       <p className="projects-coverage-announcement" role="status">{projectCoverageMessage}</p>
       {currentList && (
-        <header className="page-header" ref={header}>
+        <header className={`page-header${windowsDesktop ? ' desktop-list-header' : ''}`} ref={header}>
           {currentList !== 'Home' && (
-            <div className="title-row">
+            <div className="title-row desktop-list-back">
               <button type="button" className={windowsDesktop ? 'text-button desktop-back' : 'text-button'}
                 onClick={() => page.kind === 'list' && leaveList(page, 'Home')}>
                 <ArrowLeft aria-hidden size="1em" /> {fromReview ? 'Weekly Review' : windowsDesktop ? 'Back to Home' : 'Home'}
@@ -1446,9 +1491,10 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
               {!windowsDesktop && settingsButton}
             </div>
           )}
-          <div className="title-row">
+          <div className="title-row desktop-list-title">
             {currentList === 'Home' && !windowsDesktop ? <BrandHeading tabIndex={-1} /> : <h1 tabIndex={-1}>{subset === 'overdue' ? 'Overdue next actions' : subset === 'follow-ups' ? 'Follow-ups today' : currentList === 'Home' ? 'Home' : listTitle(currentList)}</h1>}
             {!syncPanel && <span className="preview-label">Test collection</span>}
+            <div className="desktop-list-tools">
             <button type="button" className="text-button search-trigger" onClick={() => navigate({ kind: 'search', from: windowsDesktop && page.kind === 'list' ? page : list(currentList) })}>
               <Search aria-hidden size={18} /> Search
             </button>
@@ -1459,6 +1505,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
               New Item
             </button>}
             {currentList === 'Home' && !windowsDesktop && settingsButton}
+            </div>
           </div>
         </header>
       )}
@@ -1476,6 +1523,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         : page.section === 'Contexts' ? <ContextSettings entries={contexts} onChange={saveContext} onAdd={(name) => saveContext(null, name)} />
           : page.section === 'Appearance' ? <AppearanceSettings desktop />
             : !page.section && <DesktopSettings folder={journal.webdav?.account.endpoint.split(/[\\/]/u).at(-1)}
+              setup={openDesktopSetup}
               calendars={calendarState?.sources.flatMap(({ account }) => account ? [account.provider === 'local' ? 'Local calendar' : 'CalDAV'] : []).join(' · ') || 'Not connected'}
               contexts={contexts.filter(({ name }) => !isEnergyContext(name)).length}
               schedule={weeklySettings.enabled ? weeklyReviewDays[weeklySettings.day] : 'Off'}
@@ -1515,6 +1563,11 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
 
       {page.kind === 'checklists' && checklists && <ChecklistsScreen files={checklists} footer={checklistsFooter}
         backLabel={page.back ? 'Weekly Review' : 'Home'}
+        reviewAction={windowsDesktop && !page.back && <div className="weekly-review-entry">
+          <button type="button" className="text-button" disabled={reviewBusy} onClick={() => void launchReview(page)}>
+            <ClipboardCheck aria-hidden size="1.1em" /> {reviewActive ? 'Continue Weekly Review' : 'Start Weekly Review'}
+          </button>
+        </div>}
         onOpen={(path, notice) => navigate({ kind: 'checklist', path, notice, back: page })} onBack={() => navigate(page.back ?? list('Home'))} />}
       {!desktopReview && checklistBody}
       {shownSearch && <SearchScreen records={records} today={today} filters={searchFilters} onChange={setSearchFilters}
@@ -1683,8 +1736,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         <div className="groups project-detail">
           <header className="project-header">
             <div className="title-row">
-              <button type="button" className="text-button" data-android-back onClick={() => navigate(projectOrigin.current ?? list('projects.txt'))}>
-                <ArrowLeft aria-hidden size={18} /> {projectOrigin.current ? 'Back' : 'Projects'}
+              <button type="button" className={windowsDesktop ? 'text-button desktop-back' : 'text-button'} data-android-back onClick={() => navigate(projectOrigin.current ?? list('projects.txt'))}>
+                <ArrowLeft aria-hidden size={18} /> {windowsDesktop || projectOrigin.current ? 'Back' : 'Projects'}
               </button>
               {project && <details className="row-menu project-menu">
                 <summary aria-label="Project actions"><Ellipsis aria-hidden size={20} /></summary>
@@ -1701,24 +1754,38 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
             {project && detail ? (
               <div className="project-summary">
                 <h1 tabIndex={-1}>{project.record.description || project.raw}</h1>
-                {detail.tag && <p className="destination">+{detail.tag}</p>}
+                {detail.tag && !windowsDesktop && <p className="destination">+{detail.tag}</p>}
                 {!!detail.needsAttention && <p className="project-attention">
                   {detail.blocked.length ? 'No available actions or waiting items.' : 'No actions or waiting items yet.'}
                 </p>}
                 {(projectCompletionBlock || detail.reason) && <p className="error">{projectCompletionBlock || detail.reason}</p>}
-                {detail.tag && <button type="button" className="primary" onClick={() => navigate({
-                  kind: 'editor', from: 'projects.txt', fromProject: project.raw, destination: 'todo.txt', initialProject: detail.tag,
-                })}><Plus aria-hidden size={18} /> New Action</button>}
+                <div className="project-header-actions">
+                  {windowsDesktop && <button type="button" className="text-button" onClick={() => edit(project, 'projects.txt', project.raw, projectOrigin.current ?? undefined)}>Edit project</button>}
+                  {detail.tag && <button type="button" className="primary" onClick={() => navigate({
+                    kind: 'editor', from: 'projects.txt', fromProject: project.raw, destination: 'todo.txt', initialProject: detail.tag,
+                  })}>{!windowsDesktop && <Plus aria-hidden size={18} />}New Action</button>}
+                </div>
               </div>
             ) : <p className="empty">This project is unavailable.</p>}
           </header>
-          {project && metadataValues(project, 'file').length > 0 && <section aria-labelledby="project-files-heading">
+          {!windowsDesktop && project && metadataValues(project, 'file').length > 0 && <section aria-labelledby="project-files-heading">
             <h2 id="project-files-heading">Files</h2>
             <RecordFileLinks row={project} paths={metadataValues(project, 'file')} />
           </section>}
+          {projectFiles.length > 0 && <section aria-labelledby="project-files-heading">
+            <div className="title-row"><h2 id="project-files-heading">Files</h2>
+              <button type="button" className="text-button" onClick={() => { setReferenceFiles(true); navigate(list('reference.txt')); }}>Open Reference files</button>
+            </div>
+            {projectFiles.map(({ row, paths }) => <div className="desktop-project-files" key={recordKey(row)}>
+              <div className="title-row"><span>{row === project ? 'Project files' : row.record.description || row.raw}</span>
+                {row !== project && <button type="button" className="text-button" onClick={() => edit(row, 'projects.txt', project?.raw)}>Open item</button>}
+              </div>
+              <RecordFileLinks row={row} paths={paths} />
+            </div>)}
+          </section>}
           {project && detail && ([
             { heading: 'Available actions', rows: detail.available },
-            { heading: 'Blocked actions', rows: detail.blocked },
+            { heading: windowsDesktop ? 'Blocked or scheduled actions' : 'Blocked actions', rows: detail.blocked },
             { heading: 'Waiting For', rows: detail.waiting },
           ] as const).filter(({ heading, rows }) => rows.length > 0 || (heading === 'Waiting For' && detail.tag)).map(({ heading, rows }) => (
             <section key={heading}>
@@ -1730,7 +1797,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
               </div>
               {rows.length > 0 && <ul className="records">
                 {rows.map((row) => (
-                  <RecordRow key={recordKey(row)} row={row} today={today} compact
+                  <RecordRow key={recordKey(row)} row={row} today={today} compact showFiles={!windowsDesktop}
                     edit={(item) => edit(item, 'projects.txt', project.raw)}
                     move={(item) => move(item, 'projects.txt', project.raw)}
                     addSubtask={(item) => addSubtask(item, 'projects.txt', project.raw)}
@@ -1738,6 +1805,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
                   />
                 ))}
               </ul>}
+              {heading === 'Waiting For' && !rows.length && windowsDesktop && <p className="quiet-text">No waiting items yet.</p>}
             </section>
           ))}
         </div>
@@ -1760,10 +1828,6 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           onClick={() => navigate({ ...list('waitingfor.txt'), subset: 'follow-ups' })}>
           <span className="list-name"><Hourglass aria-hidden size="1.1em" />Waiting For</span>
           <span className="desktop-overview-status">{homeFollowUpCount} {homeFollowUpCount === 1 ? 'follow-up' : 'follow-ups'} today <ChevronRight aria-hidden size="1em" /></span>
-        </button>}
-        {checklists && <button type="button" className="list-link desktop-review-link" disabled={reviewBusy} onClick={() => void launchReview(page)}>
-          <span className="list-name"><ClipboardCheck aria-hidden size="1.1em" />{reviewActive ? 'Continue Weekly Review' : 'Start Weekly Review'}</span>
-          <ChevronRight aria-hidden size="1em" />
         </button>}
         {views.filter(({ pinned }) => pinned).map((view) => <ViewLink key={view.id} view={view}
           icon={desktopViewIcon(desktopViewIcons[view.id])} count={selectViewRows(records, view.filters, today).length}
@@ -1844,14 +1908,19 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         </FilterPanel>}
         {!windowsDesktop && !subset && currentList === 'Next Actions' && listRows.length > 0 && <QuickFilters records={listRows} filters={activeFilters}
           shown={listResults.length} onChange={(next) => updateListOptions(currentList, next)} />}
-        {isProjectsList && (
+        {isProjectsList && (windowsDesktop ? <div className="desktop-filter-tools" aria-label="Project view">
+          <button type="button" className="desktop-filter-button" aria-pressed={!uncoveredProjectsOnly}
+            onClick={() => setUncoveredProjectsOnly(false)}>All projects</button>
+          <button type="button" className="desktop-filter-button" ref={projectAvailabilityFilter} aria-pressed={uncoveredProjectsOnly}
+            onClick={() => setUncoveredProjectsOnly(true)}>Needs a next step ({uncoveredProjects.length})</button>
+        </div> : (
           <div className="quick-filters">
             <button type="button" className="quick-filter project-availability-filter" ref={projectAvailabilityFilter} aria-pressed={uncoveredProjectsOnly}
               onClick={() => setUncoveredProjectsOnly((active) => !active)}>
               Without next action or waiting item <span aria-hidden="true">·</span> {uncoveredProjects.length}
             </button>
           </div>
-        )}
+        ))}
         {allActiveProjectsCovered ? <div className="empty">
           <p>{projectCoverageMessage}</p>
           <button type="button" className="text-button" onClick={() => {
@@ -1912,9 +1981,9 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           </ul>
         </section>
       )}
-      </div>
       {currentList === 'inbox.txt' && windowsDesktop && isTauri() && attachments &&
         <div className="desktop-import-row"><DesktopImport onImport={importDesktopFiles} /></div>}
+      </div>
       {(page.kind === 'checklists' || (page.kind === 'checklist' && !desktopReview) || page.kind === 'weeklyReview') && checklists &&
         <footer className="page-footer capture-dock" ref={setChecklistsFooter} />}
       {(currentList && (!windowsDesktop || undoNotice) || page.kind === 'editor' && !desktopEditor || page.kind === 'capture' || !windowsDesktop && page.kind === 'views' && page.editing || page.kind === 'project' && undoNotice) && (
@@ -1974,14 +2043,15 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         { label: 'Home', icon: House, current: currentList === 'Home', open: () => navigate(list('Home')) },
         ...(['inbox.txt', 'Next Actions', 'projects.txt'] as const).map((destination) => ({ label: listTitle(destination),
           icon: destination === 'Next Actions' ? Zap : listIcons[destination],
-          current: currentList === destination, open: () => openHomeList(destination), move: moveDestination(destination) })),
+          current: currentList === destination || destination === 'projects.txt' && page.kind === 'project',
+          open: () => openHomeList(destination), dropList: destination === 'Next Actions' ? undefined : destination })),
         { label: 'Calendars', icon: CalendarDays, current: !!shownCalendar, open: () => {
           if (page.kind !== 'calendarShortcut') navigate({ kind: 'calendarShortcut', back: page });
         } },
       ]}
       listGroup={[
         ...(['todo.txt', 'waitingfor.txt', 'somedaymaybe.txt', 'ticklers.txt', 'reference.txt', 'horizons.txt', 'done.txt'] as const).map((destination) => ({
-          label: listTitle(destination), icon: listIcons[destination], current: currentList === destination, open: () => openHomeList(destination), move: moveDestination(destination),
+          label: listTitle(destination), icon: listIcons[destination], current: currentList === destination, open: () => openHomeList(destination), dropList: destination === 'done.txt' ? undefined : destination,
         })),
         ...(checklists ? [{ label: 'Checklists', icon: ClipboardCheck,
           current: page.kind === 'checklists', open: () => navigate({ kind: 'checklists' }) }] : []),
@@ -2010,7 +2080,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       } }}
       calendar={{ open: calendarPaneOpen && !shownCalendar, mainOpen: !!shownCalendar,
         toggle: () => setCalendarPaneOpen((open) => !open), openInMain: () => navigate({ kind: 'calendarShortcut', back: page }),
-        body: <DesktopToday onDrop={canMoveToCalendar ? dropOnCalendar : undefined} onOpenDay={(date, connectOnOpen) => {
+        body: <DesktopToday acceptsTask={canMoveToCalendar} onOpenDay={(date, connectOnOpen) => {
           if (page.kind !== 'calendarShortcut') navigate({ kind: 'calendarShortcut', back: page, connectOnOpen, range: { mode: 'day', date } });
         }} /> }}
       review={desktopReview && <>{checklistBody}<footer className="desktop-review-actions" ref={setReviewFooter} /></>}
@@ -2215,7 +2285,7 @@ function RecordList({ page, rows, today, edit, move, addSubtask, lifecycle, open
   return renderRows(roots);
 }
 
-function RecordRow({ row, today, edit, move, addSubtask, lifecycle, compact = false, showParent = false, opensReview = false, subtasks }: {
+function RecordRow({ row, today, edit, move, addSubtask, lifecycle, compact = false, showParent = false, opensReview = false, showFiles = true, subtasks }: {
   row: Row;
   opensReview?: boolean;
   today: string;
@@ -2225,6 +2295,7 @@ function RecordRow({ row, today, edit, move, addSubtask, lifecycle, compact = fa
   lifecycle: (row: Row, action: LifecycleAction) => void;
   compact?: boolean;
   showParent?: boolean;
+  showFiles?: boolean;
   subtasks?: { count: number; render: () => ReactNode };
 }) {
   const title = row.record.description || row.raw;
@@ -2321,8 +2392,7 @@ function RecordRow({ row, today, edit, move, addSubtask, lifecycle, compact = fa
         <div className="record-summary">
           {row.file === 'done.txt' ? summary : (
             <button type="button" className="record-open" onClick={() => edit(row)}
-              draggable={windowsDesktop && !opensReview && row.record.status === 'open' || undefined}
-              data-desktop-record={windowsDesktop && !opensReview ? recordKey(row) : undefined}
+              data-desktop-record={windowsDesktop && !opensReview && row.record.status === 'open' ? recordKey(row) : undefined}
               aria-label={`${isProject ? 'Open project' : opensReview ? 'Open' : 'Edit'} ${title}`}
               aria-describedby={details.length ? detailsId : undefined}>
               <span className="record-open-copy">{summary}</span>
@@ -2332,7 +2402,7 @@ function RecordRow({ row, today, edit, move, addSubtask, lifecycle, compact = fa
           {links.map((url, index) => /^https?:\/\//iu.test(url)
             ? <a key={index} href={url} target="_blank" rel="noreferrer">{url}</a>
             : <small key={index}>{url}</small>)}
-          <RecordFileLinks row={row} paths={paths} />
+          {showFiles && <RecordFileLinks row={row} paths={paths} />}
           {subtasks && <button type="button" className="text-button subtask-disclosure" aria-expanded={expanded} aria-controls={subtasksId}
             onClick={() => setExpanded(!expanded)}>
             <ChevronRight className={expanded ? 'expanded' : undefined} aria-hidden size={16} />

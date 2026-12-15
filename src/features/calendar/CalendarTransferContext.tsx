@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import { createContext, useContext, useMemo } from 'react';
+import { calendarCollectionKey } from '../../calendar/calendars.ts';
 import type { CalendarAccount } from '../../calendar/calendars.ts';
 import type { CalendarOccurrence, EventResource } from '../../calendar/events.ts';
 import { sameTransferAccount } from '../../core/models/calendarTransfer.ts';
@@ -32,7 +33,8 @@ export function useTransferCalendarResources(
     [sources?.map((source) => source.account?.revision).join('\n')]);
   return useMemo((): EventResource[] => {
     if (!account || !cachedResources || !changes || !enabled) return [];
-    const active = transfers?.filter((item) => account.calendars.some(({ url }) => url === item.event.calendar) &&
+    const addresses = new Map(account.calendars.map(({ url }) => [calendarCollectionKey(url), url]));
+    const active = transfers?.filter((item) => addresses.has(calendarCollectionKey(item.event.calendar)) &&
       connected.some((source) => sameTransferAccount(source, item.account))) ?? [];
     const toCalendar = new Set(active.filter((item) => item.direction === 'to-calendar').map(({ event }) => event.url));
     const toList = new Set(active.filter((item) => item.direction === 'to-list').map(({ event }) => event.url));
@@ -46,6 +48,6 @@ export function useTransferCalendarResources(
     const resources = visibleCalendarEvents({ resources: cachedResources, changes }).filter(({ url }) => !toCalendar.has(url))
       .map((resource) => toList.has(resource.url) ? { ...resource, transferring: true } : resource);
     return [...resources, ...active.flatMap((item) => item.direction === 'to-calendar'
-      ? [{ ...item.event, pending: true, transferring: true }] : [])];
+      ? [{ ...item.event, calendar: addresses.get(calendarCollectionKey(item.event.calendar))!, pending: true, transferring: true }] : [])];
   }, [account, cachedResources, changes, enabled, transfers, connected, moves]);
 }

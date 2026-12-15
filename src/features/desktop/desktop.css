@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
 :root:has(.desktop-frame) { font-size: 15px; }
+:root:has(.desktop-frame), :root:has(.desktop-frame) * { scrollbar-width: none; }
 .desktop-frame {
   --background: #fafafa;
   --surface: #fff;
@@ -42,6 +43,31 @@
   border-bottom: 1px solid var(--line);
   font-weight: 650;
 }
+.desktop-frame :is(h1, h2)[tabindex="-1"]:focus { outline: none; }
+
+.desktop-setup { overflow: hidden; }
+.desktop-setup-main { min-height: 0; overflow: auto; width: min(100%, 650px); margin-inline: auto;
+  padding: clamp(28px, 8vh, 84px) clamp(22px, 4vw, 48px) 36px; }
+.desktop-setup-steps { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin: 0 0 28px; padding: 0; list-style: none; }
+.desktop-setup-steps li { padding-block-start: 9px; border-block-start: 3px solid var(--line); color: var(--muted); }
+.desktop-setup-steps [aria-current="step"] { border-color: var(--action); color: var(--text); font-weight: 650; }
+.desktop-setup-main h1 { margin: 0 0 8px; font-size: 2rem; line-height: 1.2; letter-spacing: -.04em; }
+.desktop-setup-main p { color: var(--muted); }
+.desktop-setup-main p.error { color: var(--danger); }
+.desktop-setup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-start: 26px;
+  padding-block-start: 16px; border-block-start: 1px solid var(--line); }
+.desktop-setup-actions .primary { margin-inline-start: auto; }
+.desktop-setup-actions button { min-height: 42px; padding-inline: 16px; }
+.desktop-setup-options, .desktop-setup-folder { margin: 18px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.desktop-setup-options label { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; cursor: pointer; }
+.desktop-setup-options label + label { border-block-start: 1px solid var(--line); }
+.desktop-setup-options label:has(input:checked) { background: var(--desktop-selection); }
+.desktop-setup-options label:first-child { border-radius: 7px 7px 0 0; }
+.desktop-setup-options label:last-child { border-radius: 0 0 7px 7px; }
+.desktop-setup-options input[type="radio"] { flex: none; width: 16px; height: 16px; margin: 4px 0 0; accent-color: var(--action); }
+.desktop-setup-options small { display: block; color: var(--muted); }
+.desktop-setup-folder { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; }
+.desktop-setup-folder span { overflow-wrap: anywhere; }
 
 .desktop-tools { display: flex; gap: 4px; }
 
@@ -65,6 +91,12 @@
 .desktop-workspace > .workspace .page-header { margin-block-end: 15px; }
 .desktop-workspace > .workspace .page-header .title-row { align-items: center; gap: 12px; }
 .desktop-workspace > .workspace .page-header h1 { font-size: 2rem; }
+.desktop-list-tools { display: contents; }
+.desktop-workspace > .workspace .desktop-list-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin-block-end: 31px; }
+.desktop-list-header .desktop-list-title { display: contents; }
+.desktop-list-header .desktop-list-back, .desktop-list-header h1, .desktop-list-header .preview-label { grid-column: 1; }
+.desktop-list-header .desktop-list-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; grid-column: 2; grid-row: 1; }
+.desktop-list-header:has(.desktop-list-back) .desktop-list-tools { grid-row: 1 / span 2; }
 .desktop-workspace .desktop-new-item { padding: 7px 12px; min-height: 36px; }
 .desktop-frame .search-trigger { border: 1px solid var(--field-border); padding: 7px 12px; min-height: 36px;
   border-radius: 6px; background: var(--surface); color: var(--text); font-weight: 400; }
@@ -148,15 +180,31 @@
 .desktop-day-picker label { display: grid; gap: 4px; padding: 6px; }
 .desktop-day-links { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
 .desktop-day-links .text-button { font-weight: 400; }
-.desktop-calendar .calendar-visibility-button { margin-bottom: 10px; }
-.desktop-timeline { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; margin-top: 12px; }
-.desktop-hour { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; color: var(--muted); font-size: .82rem; }
-.desktop-hour span + span { border-block-start: 1px solid var(--line); }
-.desktop-timeline-event { grid-column: 2; z-index: 1; display: grid; align-content: center; gap: 0; padding: 1px 5px;
-  overflow: hidden; text-align: start; border: 0; border-inline-start: 3px solid var(--desktop-event-color, var(--link)); border-radius: 4px;
-  color: var(--text); background: color-mix(in srgb, var(--desktop-event-color, var(--link)) 18%, var(--desktop-pane)); }
+.desktop-calendar-visibility > summary { display: flex; justify-content: space-between; gap: 8px; padding: 7px 8px;
+  cursor: pointer; list-style: none; border-radius: 5px; }
+.desktop-calendar-visibility > summary::-webkit-details-marker { display: none; }
+.desktop-calendar-visibility > summary::after { content: '›'; }
+.desktop-calendar-visibility[open] > summary::after { transform: rotate(90deg); }
+.desktop-calendar-visibility > summary:hover { background: var(--desktop-hover); }
+.desktop-calendar-visibility fieldset { display: grid; min-width: 0; gap: 4px; margin: 4px 0; padding: 7px 8px;
+  border: 1px solid var(--line); border-radius: 6px; }
+.desktop-calendar-visibility label { display: flex; align-items: center; gap: 6px; }
+.desktop-calendar-visibility input { accent-color: var(--action); }
+.desktop-calendar-visibility .desktop-calendar-entry { padding-inline-start: 15px; }
+.desktop-calendar-visibility .calendar-name { min-width: 0; overflow-wrap: anywhere; }
+.desktop-calendar-visibility label small { margin-inline-start: auto; }
+.desktop-timeline { display: grid; column-gap: 4px; margin-top: 12px; }
+.desktop-hour { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; color: var(--muted);
+  font-size: .78rem; font-variant-numeric: tabular-nums; }
+.desktop-hour span:first-child { transform: translateY(-.46em); }
+.desktop-hour span + span { grid-column: 2 / -1; border-block-start: 1px solid var(--line); pointer-events: none; }
+.desktop-timeline-event { z-index: 1; display: flex; flex-direction: column; justify-content: center; min-width: 0;
+  gap: 0; padding: 2px 6px; overflow: hidden; text-align: start; border: 0;
+  border-inline-start: 2px solid var(--desktop-event-color, var(--link)); border-radius: 4px;
+  color: var(--text); background: color-mix(in srgb, var(--desktop-event-color, var(--link)) 22%, var(--desktop-pane)); }
 .desktop-timeline-event strong, .desktop-timeline-event small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.desktop-timeline-event small { font-size: .75rem; }
+.desktop-timeline-event strong { width: 100%; font-size: .86rem; font-weight: 600; }
+.desktop-timeline-event small { font-size: .7rem; font-variant-numeric: tabular-nums; }
 .desktop-all-day { width: 100%; min-height: 29px; margin-block: 4px; }
 
 @media (max-width: 970px) {
@@ -181,7 +229,6 @@
 .desktop-overview { display: grid; gap: 3px; max-width: 40rem; }
 .desktop-overview .list-link { padding: 4px 8px; min-height: 49px; background: transparent; font-weight: 400; }
 .desktop-overview .list-link:hover { background: var(--desktop-hover); }
-.desktop-overview .desktop-review-link { margin-block-start: 14px; }
 .desktop-overview .list-link > span:not(.list-name) { color: var(--muted); }
 .desktop-overview .list-link > span.desktop-needs-step { color: var(--text-priority); }
 .desktop-overview-status { display: flex; align-items: center; gap: 9px; text-align: end; font-size: .833rem; }
@@ -194,8 +241,9 @@
 .desktop-frame [data-desktop-field="due"] { color: var(--text-due); }
 .desktop-frame [data-desktop-field="priority"] { color: var(--text-priority); }
 
-.desktop-import-row { padding: 8px clamp(12px, 3vw, 36px); }
-.desktop-import { display: flex; justify-content: center; gap: 8px; width: 100%; padding: 10px 12px; border: 1px dashed var(--field-border); }
+.desktop-import-row { margin-block: 14px; }
+.desktop-frame .desktop-import { display: inline-block; width: min(100%, 240px); min-height: 40px; padding: 8px 10px;
+  border: 1px dashed var(--field-border); border-radius: 6px; color: var(--muted); font-weight: 400; }
 .desktop-import small { color: var(--muted); }
 .desktop-import[data-drop-over] { border-style: solid; border-color: var(--link); background: var(--desktop-selection); }
 
@@ -256,8 +304,12 @@
 .desktop-event-editor .calendar-editor-footer { position: static; padding-block: 12px; }
 .desktop-calendar-view .calendar-view-header { position: static; background: none; padding: 0 0 12px; border: 0; }
 .desktop-calendar-view .calendar-view-header h2 { font-size: 2rem; letter-spacing: -.04em; }
-.desktop-calendar-view .calendar-modes { gap: 4px; background: var(--desktop-nav); border: 1px solid var(--line); border-radius: 8px; padding: 4px; width: fit-content; }
-.desktop-calendar-view .calendar-modes button { border-radius: 5px; }
+.desktop-calendar-view .calendar-modes { justify-content: start; gap: 8px; padding: 0; border: 0; margin: 0 0 12px; }
+.desktop-calendar-view .calendar-modes button { flex: 0 0 auto; min-height: 36px; padding-inline: 12px; border-radius: 5px; }
+.desktop-calendar-view .calendar-modes button[aria-pressed="true"] { color: var(--text); background: var(--desktop-selection); }
+.desktop-calendar-range { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px; margin-block: 10px 12px; }
+.desktop-calendar-range h3 { margin: 0; }
 .desktop-calendar-view .calendar-date { min-height: 66px; padding: 4px; border-radius: 5px; background: var(--surface); }
 .desktop-calendar-view .calendar-event-action { min-height: 45px; border-radius: 5px; }
 .desktop-calendar-view .desktop-timeline { margin-top: 20px; }
@@ -265,7 +317,28 @@
 .desktop-frame .desktop-back { color: var(--muted); font-weight: 400; min-height: 28px; padding: 4px 8px; margin-inline-start: -8px; }
 .desktop-frame .desktop-native-select { color: var(--text); background: var(--desktop-nav); border: 1px solid var(--field-border); border-radius: 4px; padding: 6px 8px; }
 
-.desktop-frame .desktop-nav-link[data-drop-over] { outline: 1px solid var(--link); outline-offset: -1px; background: var(--desktop-selection); }
+.desktop-frame [data-record-drop-over] { outline: 1px solid var(--link); outline-offset: -1px; background: var(--desktop-selection); }
+.desktop-frame[data-record-dragging], .desktop-frame[data-record-dragging] * { cursor: grabbing; user-select: none; }
+.desktop-frame .record-title { font-weight: 400; }
+.desktop-frame [data-desktop-record] { cursor: grab; user-select: none; }
+.desktop-frame .page-content .records:has(> .record-row) { padding: 0; }
+.desktop-frame .records > .record-row { min-height: 45px; padding: 4px 8px; border: 0; border-radius: 5px; }
+.desktop-frame .records > .record-row + .record-row { margin-block-start: 3px; }
+.desktop-frame .record-row :is(.record-open, .completion-button, .row-menu summary, .record-controls .text-button) { min-height: 36px; }
+.desktop-frame .record-row :is(.completion-button, .row-menu summary) { min-width: 36px; }
+.desktop-frame .record-row .record-summary { padding-block: 0; }
+.desktop-frame .record-row:is(:hover, :focus-within) { background: var(--desktop-hover); }
+.desktop-frame .project-summary { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px;
+  padding: 0; border: 0; border-radius: 0; background: transparent; }
+.desktop-frame .project-summary h1 { font-size: 2rem; grid-column: 1; }
+.desktop-frame .project-header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end;
+  align-items: center; gap: 8px; grid-column: 2; grid-row: 1; }
+.desktop-frame .project-header-actions button { min-height: 36px; margin: 0; }
+.desktop-frame .project-summary > p { grid-column: 1 / -1; }
+.desktop-frame .desktop-project-files { margin-block: 8px 14px; }
+@media (hover: hover) {
+  .desktop-frame .record-row:not(:hover, :focus-within) > .record-controls { opacity: 0; }
+}
 .desktop-frame [data-desktop-record][draggable="true"] { cursor: grab; }
 .desktop-frame [data-desktop-record][draggable="true"]:active { cursor: grabbing; }
 .desktop-move-dialog { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); margin: auto; padding: 24px;

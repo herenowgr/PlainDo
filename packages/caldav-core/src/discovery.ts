@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import { SaxesParser } from 'saxes';
+import { calendarCollectionKey } from './calendars.ts';
 import type { CalendarAccess, CalendarCollection } from './calendars.ts';
 
 const dav = 'DAV:';
@@ -177,7 +178,7 @@ export async function discoverCalendars(endpoint: string, request: CalendarTrans
   function collect(resources: Resource[]) {
     for (const resource of resources) {
       const calendar = readCalendar(resource);
-      if (calendar) entries.set(calendar.url.replace(/\/$/u, ''), calendar);
+      if (calendar) entries.set(calendarCollectionKey(calendar.url), calendar);
     }
   }
 

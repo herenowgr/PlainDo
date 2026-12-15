@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import { useEffect, useRef, useState } from 'react';
 import { androidEventFields, isAndroidCalendarAddress } from '../../calendar/androidEvents.ts';
-import { canWriteCalendar } from '../../calendar/calendars.ts';
+import { calendarCollectionKey, canWriteCalendar } from '../../calendar/calendars.ts';
 import { editCalendarEvent } from '../../calendar/events.ts';
 import type { CalendarOccurrence, EventDraft } from '../../calendar/events.ts';
 import { sameTransferAccount } from '../../core/models/calendarTransfer.ts';
@@ -26,7 +26,8 @@ export function useCalendarMoves(sources: CalendarSource[]) {
   const running = useRef(false);
   const runAgain = useRef(false);
   const findSide = (calendar: string, owner?: CalendarMove['origin']) => latest.current.find(({ account }) => account &&
-    (!owner || sameTransferAccount(owner, account)) && account.calendars.some(({ url }) => url === calendar));
+    (!owner || sameTransferAccount(owner, account)) &&
+    account.calendars.some(({ url }) => calendarCollectionKey(url) === calendarCollectionKey(calendar)));
   const publish = (next: CalendarMove[]) =>
     setPending((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
 
@@ -110,9 +111,10 @@ export function useCalendarMoves(sources: CalendarSource[]) {
     const origin = findSide(source.calendar)?.account;
     const target = findSide(draft.calendar)?.account;
     const writable = (account: typeof origin, url: string) =>
-      account?.calendars.some((calendar) => calendar.url === url && calendar.visible && canWriteCalendar(calendar));
+      account?.calendars.some((calendar) =>
+        calendarCollectionKey(calendar.url) === calendarCollectionKey(url) && calendar.visible && canWriteCalendar(calendar));
     if (!origin || !target || !writable(origin, source.calendar) || !writable(target, draft.calendar) ||
-      source.calendar === draft.calendar || draft.repeat || !canMoveCalendarEvent(event)) {
+      calendarCollectionKey(source.calendar) === calendarCollectionKey(draft.calendar) || draft.repeat || !canMoveCalendarEvent(event)) {
       throw new Error('Choose a writable calendar for this standalone event.');
     }
     const data = editCalendarEvent(event, 'series', draft)!;

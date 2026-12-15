@@ -230,12 +230,13 @@ function CopyChecklistDialog({ files, path, known, trigger, onCancel, onCreated 
   </dialog>;
 }
 
-export function ChecklistsScreen({ files, footer, onOpen, onBack, backLabel = 'Home' }: {
+export function ChecklistsScreen({ files, footer, onOpen, onBack, backLabel = 'Home', reviewAction }: {
   files: ChecklistFiles;
   footer: HTMLElement | null;
   onOpen: (path: string, notice?: string) => void;
   onBack: () => void;
   backLabel?: string;
+  reviewAction?: ReactNode;
 }) {
   const { index, setIndex, checklists, setChecklists, error, templateError, reload } = useChecklistIndex(files, true);
   const paths = index?.checklists ?? checklists;
@@ -299,6 +300,7 @@ export function ChecklistsScreen({ files, footer, onOpen, onBack, backLabel = 'H
     </button>, footer)}
     {paths && <ChecklistSection asTemplate={false} paths={paths} busy={busy} actionsAvailable={!!index && !error}
       onOpen={onOpen} onAction={openAction} />}
+    {reviewAction}
     {index && <>
       {action?.kind === 'choose-checklist' && <ChecklistChoiceDialog key="choose-checklist" title="New checklist"
         trigger={action.trigger} onBack={closeAction} backLabel="Cancel" busy={busy}>
