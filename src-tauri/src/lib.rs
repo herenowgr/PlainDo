@@ -11,6 +11,7 @@ struct NativeJournal {
     storage: Arc<Journal>,
     caldav: Arc<Journal>,
     appearance: Arc<Journal>,
+    review_positions: Arc<Journal>,
 }
 
 #[cfg(target_os = "android")]
@@ -34,6 +35,7 @@ impl NativeJournal {
             "storage" => Ok(Arc::clone(&self.storage)),
             "caldav" => Ok(Arc::clone(&self.caldav)),
             "appearance" => Ok(Arc::clone(&self.appearance)),
+            "review-positions" => Ok(Arc::clone(&self.review_positions)),
             _ => Err("Invalid local collection scope.".into()),
         }
     }
@@ -242,6 +244,7 @@ pub fn run() {
                 storage: Arc::new(Journal::new(private_data.join("storage-mode-journal"))),
                 caldav: Arc::new(Journal::new(private_data.join("caldav-journal"))),
                 appearance: Arc::new(Journal::new(private_data.join("appearance-journal"))),
+                review_positions: Arc::new(Journal::new(private_data.join("review-positions-journal"))),
             });
             Ok(())
         })

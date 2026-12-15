@@ -123,7 +123,7 @@ export function MyViews({ views, records, today, onOpen, onNew, onReorder, onBac
     <section className="query-screen">
       <nav className="my-views-header" aria-label="My Views navigation">
         <button type="button" className="text-button" onClick={onBack}><ArrowLeft aria-hidden size={18} /> Home</button>
-        <button type="button" className="text-button" onClick={onSearch}><Search aria-hidden size={18} /> Search</button>
+        <button type="button" className="text-button search-trigger" onClick={onSearch}><Search aria-hidden size={18} /> Search</button>
       </nav>
       <div className="my-views-header">
         <h1 ref={heading} tabIndex={-1}>My Views</h1>

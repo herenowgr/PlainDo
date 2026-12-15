@@ -139,7 +139,8 @@ export function Help({ storage, onBack }: { storage?: StorageProvider; onBack: (
       </Topic>
       <Topic title="Weekly Review">
         <p>Tap <b>Start Weekly Review</b> below <b>Lists</b> on Home. Tap a step to open its list, calendar or editor.
-          Use Back to return to the step, then check it off. You can leave and return with <b>Continue Weekly Review</b>.</p>
+          Use Back to return to the step, then check it off. <b>Continue Weekly Review</b> keeps your checks and returns to the
+          last step you opened on this device, even after restarting the app.</p>
         <p>To repeat it, choose a day under <b>Settings → Weekly Review → Repeat every</b>. On that day, open the scheduled action in <b>Next Actions</b>.
           If a review is already open, you can continue it with its checks or start a new one and clear them.
           Choose <b>Off</b> to stop the schedule. <b>Skip this week</b> is in the scheduled action’s menu.</p>

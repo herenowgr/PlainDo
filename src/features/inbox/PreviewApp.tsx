@@ -56,6 +56,8 @@ import { dueDate, dueDateWarning, isViewSort, selectViewRows } from '../../core/
 import type { CustomView, ViewFilters } from '../../core/rules/views.ts';
 import { BrandHeading } from '../../design/BrandHeading.tsx';
 import { previewJournalStore } from '../../platform/journalStore.ts';
+import { readReviewStep, saveReviewStep } from '../../platform/reviewPosition.ts';
+import type { ReviewStep } from '../../platform/reviewPosition.ts';
 import { publishCalendarReminders, publishReminders } from '../../platform/reminders.ts';
 import { collectCalendarFeed, offsetDays } from '../../calendar/events.ts';
 import { androidEntries, removeSharedDraft } from '../../platform/androidApp.ts';
@@ -270,7 +272,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   const [reviewChoice, setReviewChoice] = useState<ReviewChoice>();
   const changingReview = useRef(false);
   const reviewReturn = useRef<{ name: ListPage; page: ReviewPage; projects?: { filters?: ViewFilters; uncoveredOnly: boolean } }>(undefined);
-  const reviewPosition = useRef<{ run: string; top: number; line?: number }>(undefined);
+  const reviewPosition = useRef<{ run: string; step: ReviewStep; top?: number }>(undefined);
   const [uncoveredProjectsOnly, setUncoveredProjectsOnly] = useState(false);
   const [archiveLimit, setArchiveLimit] = useState(archiveBatchSize);
   const [searchFilters, setSearchFilters] = useState<ViewFilters>({});
@@ -586,10 +588,6 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     return () => { active = false; };
   }, [checklists, page, resume]);
 
-  function storeReviewPosition(reviewPage: ReviewPage, line?: number) {
-    reviewPosition.current = { run: reviewPage.session.run, top: content.current?.scrollTop ?? 0, line };
-  }
-
   function leaveList(from: Extract<Page, { kind: 'list' }>, fallback: ListPage) {
     if (reviewReturn.current?.name === from.name) {
       const back = reviewReturn.current.page;
@@ -629,6 +627,17 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       }
       const alreadyPrepared = occurrence && !before.session?.finishing ? await acknowledgeScheduledReset(checklists, occurrence) : false;
       const session = await openReviewSession(checklists, before, today, key, fresh, alreadyPrepared);
+      const position = reviewPosition.current;
+      reviewPosition.current = position?.run === session.run ? { run: session.run, step: position.step } : undefined;
+      try {
+        if (before.session && session.run !== before.session.run) {
+          await saveReviewStep(before.session.run);
+        }
+        if (!reviewPosition.current) {
+          const step = await readReviewStep(session.run);
+          if (step) reviewPosition.current = { run: session.run, step };
+        }
+      } catch { /* Continue without a saved position if local preferences are unavailable. */ }
       setReviewChoice(undefined);
       setReviewActive(true);
       navigate({ kind: 'checklist', path: samplePath, session, back });
@@ -678,6 +687,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         if (!result.saved) throw new Error('The collection changed. Try finishing Weekly Review again.');
       }
       await writeReviewSession(checklists, before, null);
+      try { await saveReviewStep(reviewPage.session.run); }
+      catch { /* A closed review uses a different run the next time it starts. */ }
       setReviewActive(false);
       reviewPosition.current = undefined;
       navigate(reviewPage.back);
@@ -686,8 +697,14 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     } finally { saving.current = false; changingReview.current = false; setReviewBusy(false); }
   }
 
-  function openReviewStep(reviewPage: ReviewPage, destination: ReviewDestination, line: number) {
-    storeReviewPosition(reviewPage, line);
+  async function openReviewStep(reviewPage: ReviewPage, destination: ReviewDestination, step: ReviewStep) {
+    if (changingReview.current) return;
+    changingReview.current = true;
+    const { run } = reviewPage.session;
+    reviewPosition.current = { run, step, top: content.current?.scrollTop };
+    try { await saveReviewStep(run, step); }
+    catch { /* Back can still restore the position in this app session. */ }
+    finally { changingReview.current = false; }
     if (destination === 'lastWeek' || destination === 'upcoming') {
       navigate({ kind: 'calendarShortcut', back: reviewPage, range: destination === 'lastWeek'
         ? { mode: 'week', date: offsetDays(today, -7) } : { mode: 'agenda', date: today } });
@@ -1184,7 +1201,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           <div className="title-row">
             {currentList === 'Home' ? <BrandHeading tabIndex={-1} /> : <h1 tabIndex={-1}>{listTitle(currentList)}</h1>}
             {!syncPanel && <span className="preview-label">Test collection</span>}
-            <button type="button" className="text-button" onClick={() => navigate({ kind: 'search', from: list(currentList) })}>
+            <button type="button" className="text-button search-trigger" onClick={() => navigate({ kind: 'search', from: list(currentList) })}>
               <Search aria-hidden size={18} /> Search
             </button>
             {currentList === 'Home' && settingsButton}
@@ -1231,23 +1248,21 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       {page.kind === 'checklists' && checklists && <ChecklistsScreen files={checklists} footer={checklistsFooter}
         backLabel={page.back ? 'Weekly Review' : 'Home'}
         onOpen={(path, notice) => navigate({ kind: 'checklist', path, notice, back: page })} onBack={() => navigate(page.back ?? list('Home'))} />}
-      {page.kind === 'checklist' && checklists && <ChecklistScreen key={page.path} files={checklists} path={page.path} footer={checklistsFooter}
+      {page.kind === 'checklist' && checklists && <ChecklistScreen key={page.session?.run ?? page.path} files={checklists} path={page.path} footer={checklistsFooter}
         review={page.review} initialNotice={page.notice} backLabel={page.back.kind === 'checklists' ? 'Checklists' : 'Back'}
-        onBack={() => {
-          if (structuredReview && reviewPosition.current?.run !== structuredReview.session.run) storeReviewPosition(structuredReview);
-          navigate(page.back);
-        }}
+        onBack={() => { if (!changingReview.current) navigate(page.back); }}
         structured={structuredReview && {
           session: structuredReview.session, busy: reviewBusy, finish: () => void finishReview(structuredReview),
-          openStep: (destination, line) => openReviewStep(structuredReview, destination, line),
+          openStep: (destination, step) => void openReviewStep(structuredReview, destination, step),
           restorePosition: (screen) => {
             const position = reviewPosition.current;
             if (position?.run !== structuredReview.session.run) return;
-            content.current?.scrollTo(0, position.top);
-            if (position.line !== undefined) {
-              screen.querySelector<HTMLElement>(`[data-review-step="${position.line}"]`)?.focus({ preventScroll: true });
-            }
-            reviewPosition.current = undefined;
+            const step = Array.from(screen.querySelectorAll<HTMLButtonElement>('[data-review-step]'))
+              .find((button) => button.dataset.reviewStep === position.step.text &&
+                Number(button.dataset.reviewOccurrence) === position.step.occurrence);
+            if (position.top !== undefined) content.current?.scrollTo(0, position.top);
+            step?.focus({ preventScroll: true });
+            step?.scrollIntoView({ block: 'nearest' });
           },
         }} />}
       {page.kind === 'search' && <SearchScreen records={records} today={today} filters={searchFilters} onChange={setSearchFilters}
@@ -1255,7 +1270,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         onOpen={(item) => openResult(item, page)} onBack={() => navigate(page.from)}
         onSaveView={() => navigate({ kind: 'views', editing: true, filters: searchFilters, origin: page })} />}
       {page.kind === 'views' && !page.editing && activeView && (
-        <button type="button" className="text-button" onClick={() => navigate({ kind: 'search', from: { kind: 'views', id: page.id } })}>
+        <button type="button" className="text-button search-trigger" onClick={() => navigate({ kind: 'search', from: { kind: 'views', id: page.id } })}>
           <Search aria-hidden size={18} /> Search
         </button>
       )}

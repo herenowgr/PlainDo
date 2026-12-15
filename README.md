@@ -99,7 +99,7 @@ Reusable checklists, such as packing for a trip, are text files too, in `checkli
 - Create a checklist from a template, or start a blank one.
 - Use **Link checklist** in an item’s editor to link a saved checklist, start a blank one or make a copy from a template.
 - **Uncheck all** when you start again.
-- Start the **Weekly Review** from Home or select a weekday under **Settings → Weekly Review → Repeat every**. Open the scheduled action in **Next Actions**. When another review is open, choose whether to continue it or start fresh. The built-in review saves its checks in `checklists/weekly-review.txt`.
+- Start the **Weekly Review** from Home or select a weekday under **Settings → Weekly Review → Repeat every**. Open the scheduled action in **Next Actions**. When another review is open, choose whether to continue it or start fresh. The built-in review saves its checks in `checklists/weekly-review.txt`. **Continue Weekly Review** returns to the last step you opened on this device.
 
 ## Your lists are plain text
 

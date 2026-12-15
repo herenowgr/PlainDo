@@ -11,6 +11,7 @@ import type { ChecklistFiles, ChecklistIndex, ChecklistResult, ChecklistText } f
 import { prepareWeeklyChecklist } from '../../application/weeklyReview.ts';
 import { checkReviewItem, prepareReviewSession, weeklyReviewDestination, weeklyReviewGroupLabels } from '../../application/weeklyReviewSession.ts';
 import type { ReviewDestination, ReviewSession } from '../../application/weeklyReviewSession.ts';
+import type { ReviewStep } from '../../platform/reviewPosition.ts';
 import type { weeklyReview } from '../../core/models/weeklyReview.ts';
 import type { LocatedRecord } from '../../core/models/collection.ts';
 import { availableChecklistPath, checklistEntries, checklistName, checklistItems, isTemplatePath, setChecked, uncheckAll, weeklyReviewTemplate } from '../../core/models/checklists.ts';
@@ -358,7 +359,7 @@ export function ChecklistScreen({ files, path, footer, backLabel, onBack, review
     session: ReviewSession;
     busy: boolean;
     finish: () => void;
-    openStep: (destination: ReviewDestination, line: number) => void;
+    openStep: (destination: ReviewDestination, step: ReviewStep) => void;
     restorePosition: (screen: HTMLElement) => void;
   };
   initialNotice?: string;
@@ -373,9 +374,13 @@ export function ChecklistScreen({ files, path, footer, backLabel, onBack, review
   const changing = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const screen = useRef<HTMLElement>(null);
+  const restoredPosition = useRef(false);
   const session = structured?.session;
   useLayoutEffect(() => {
-    if (checklist && screen.current) structured?.restorePosition(screen.current);
+    if (checklist && screen.current && structured && !restoredPosition.current) {
+      restoredPosition.current = true;
+      structured.restorePosition(screen.current);
+    }
   }, [checklist, structured]);
   useEffect(() => { heading.current?.focus(); }, [path]);
   useEffect(() => {
@@ -415,6 +420,7 @@ export function ChecklistScreen({ files, path, footer, backLabel, onBack, review
   }
 
   const entries = checklist ? checklistEntries(optimisticText ?? checklist.text) : [];
+  const stepOccurrences = new Map<string, number>();
   const items = entries.flatMap((entry) => entry.kind === 'item' ? [entry.item] : []);
   const groups = structured && weeklyReviewGroupLabels(items);
   const done = items.filter(({ checked }) => checked).length;
@@ -454,6 +460,8 @@ export function ChecklistScreen({ files, path, footer, backLabel, onBack, review
         {entries.map((entry, position) => {
           if (entry.kind === 'gap') return <li key={`gap-${position}`} className="checklist-gap" aria-hidden />;
           const destination = structured && weeklyReviewDestination(entry.item.text);
+          const occurrence = stepOccurrences.get(entry.item.text) ?? 0;
+          stepOccurrences.set(entry.item.text, occurrence + 1);
           const group = groups?.get(entry.item.line);
           const checkbox = <input type="checkbox" checked={entry.item.checked} disabled={busy || structured?.busy || session?.finishing}
             onChange={(event) => {
@@ -466,8 +474,9 @@ export function ChecklistScreen({ files, path, footer, backLabel, onBack, review
             {group && <h2 className="review-group-title">{group}</h2>}
             {structured && destination ? <div className="checklist-item review-step">
               <label aria-label={`Check ${entry.item.text}`}>{checkbox}</label>
-              <button type="button" className="text-button" data-review-step={entry.item.line}
-                disabled={busy || structured.busy} onClick={() => structured.openStep(destination, entry.item.line)}>
+              <button type="button" className="text-button" data-review-step={entry.item.text}
+                data-review-occurrence={occurrence} disabled={busy || structured.busy}
+                onClick={() => structured.openStep(destination, { text: entry.item.text, occurrence })}>
                 <span>{entry.item.text}</span><ChevronRight aria-hidden size={16} />
               </button>
             </div> :
