@@ -5,7 +5,9 @@ import '@fontsource-variable/inter';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { isTauri } from '@tauri-apps/api/core';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { loadAppearance } from './design/appearance.ts';
+import { windowsDesktop } from './platform/windows.ts';
 
 loadAppearance();
 
@@ -27,7 +29,11 @@ if (!root) {
 
 const app = createRoot(root);
 
-if (import.meta.env.DEV || import.meta.env.MODE === 'android-preview') {
+if (windowsDesktop && isTauri() && getCurrentWebviewWindow().label === 'quick-capture') {
+  void import('./features/desktop/QuickCapture.tsx').then(({ QuickCapture }) => {
+    app.render(<StrictMode><QuickCapture /></StrictMode>);
+  });
+} else if (import.meta.env.DEV && !(isTauri() && windowsDesktop) || import.meta.env.MODE === 'android-preview') {
   void import('./features/inbox/PreviewApp.tsx').then(({ PreviewApp }) => {
     app.render(<StrictMode><PreviewApp /></StrictMode>);
   });

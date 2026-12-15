@@ -127,7 +127,7 @@ async function advanceTransfer(
     return complete();
   }
   if (!recordPresent) throw new Error('WebDAV did not confirm the original list record. It has been preserved.');
-  transferableRecord(journal.snapshot.collection, record);
+  transferableRecord(journal.snapshot.collection, record, transfer.omitTaskFields);
   if (!remote) {
     // The transfer itself is the durable queue. Stopping it leaves no independent event write to resume.
     await createCalendarEvent(calendar.transport, event.calendar, id, event.data);
@@ -162,7 +162,7 @@ export async function verifyCalendarDestinations(
         verified[file] = latest.text;
       }
       const original = verified[transfer.record.file];
-      if (matchingRecord(original, transfer)) transferableRecord(verified, transfer.record);
+      if (matchingRecord(original, transfer)) transferableRecord(verified, transfer.record, transfer.omitTaskFields);
       else checkRemovedRecord(original, transfer);
     }
   }

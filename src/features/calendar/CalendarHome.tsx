@@ -13,6 +13,7 @@ import { CalendarMoveStatus, CalendarSyncStatus } from './CalendarSyncPanel.tsx'
 import { useCalendar } from './CalendarContext.tsx';
 import type { CalendarSource } from './CalendarContext.tsx';
 import { Select } from '../../design/Select.tsx';
+import { windowsDesktop } from '../../platform/windows.ts';
 import './calendar.css';
 
 const CalendarEvents = lazy(() => import('./CalendarEvents.tsx').then((module) => ({ default: module.CalendarEvents })));
@@ -26,14 +27,15 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : 'The calendar could not be updated.';
 }
 
-export function CalendarHome({ settings = false, shortcutClose, reviewRange }: {
-  settings?: boolean; shortcutClose?: () => void; reviewRange?: { mode: 'week' | 'agenda'; date: string };
+export function CalendarHome({ settings = false, shortcutClose, reviewRange, connectOnOpen }: {
+  connectOnOpen?: boolean;
+  settings?: boolean; shortcutClose?: () => void; reviewRange?: { mode: 'day' | 'week' | 'agenda'; date: string };
 }) {
   const calendar = useCalendar();
   // The dialog shows one account; `adding` connects a new CalDAV account.
   const [dialog, setDialog] = useState<{ screen: 'connect' | 'manage'; source?: string; adding?: boolean }>();
   const [showEvents, setShowEvents] = useState(false);
-  const [eventMode, setEventMode] = useState<'day' | 'month'>('month');
+  const [eventMode, setEventMode] = useState<'day' | 'month'>(windowsDesktop ? 'day' : 'month');
   const [defaultBusy, setDefaultBusy] = useState(false);
   const [defaultProblem, setDefaultProblem] = useState('');
   const trigger = useRef<HTMLButtonElement>(null);
@@ -44,14 +46,14 @@ export function CalendarHome({ settings = false, shortcutClose, reviewRange }: {
     if (!openingShortcut.current || account === undefined) return;
     openingShortcut.current = false;
     if (account) setShowEvents(true);
-    else setDialog({ screen: 'connect', adding: true });
-  }, [account]);
+    else if (!windowsDesktop || connectOnOpen) setDialog({ screen: 'connect', adding: true });
+  }, [account, connectOnOpen]);
 
   if (!calendar) return null;
   const { sources, caldav, sync: calendarSync } = calendar;
   const hasVisible = account?.calendars.some((calendar) => calendar.visible);
   const dialogSource = dialog?.source === undefined ? undefined : sources.find(({ key }) => key === dialog.source);
-  const closeDialog = shortcutClose ?? (() => setDialog(undefined));
+  const closeDialog = !windowsDesktop && shortcutClose ? shortcutClose : () => setDialog(undefined);
 
   function open(button: HTMLButtonElement, next: NonNullable<typeof dialog>) {
     trigger.current = button;
@@ -82,7 +84,7 @@ export function CalendarHome({ settings = false, shortcutClose, reviewRange }: {
     onClose={closeDialog} trigger={trigger.current} />;
   const events = showEvents && account && <Suspense fallback={<p role="status">Opening calendar…</p>}>
     <CalendarEvents account={account} sync={calendarSync} initialMode={reviewRange?.mode ?? eventMode} initialDate={reviewRange?.date}
-      onClose={shortcutClose ?? (() => setShowEvents(false))} trigger={eventTrigger.current} />
+      inline={windowsDesktop && !!shortcutClose} onClose={shortcutClose ?? (() => setShowEvents(false))} trigger={eventTrigger.current} />
   </Suspense>;
 
   if (settings) {
@@ -114,8 +116,9 @@ export function CalendarHome({ settings = false, shortcutClose, reviewRange }: {
             : !connected.length && !caldav.broken.length ? <div className="settings-line"><p>Not connected</p>
               <button type="button" className="text-button" onClick={(event) => add(event.currentTarget)}>Connect calendar</button>
             </div> : <ul className="records calendar-accounts" aria-label="Calendar accounts">
-              {connected.map((source) => <li key={source.key}><AccountRow source={source}
-                onOpen={(button) => open(button, { screen: 'manage', source: source.key })} /></li>)}
+              {connected.map((source) => <li key={source.key}>{source.account?.provider === 'local'
+                ? <div className="list-link"><span>Local calendar</span><small>Events stay on this device.</small></div>
+                : <AccountRow source={source} onOpen={(button) => open(button, { screen: 'manage', source: source.key })} />}</li>)}
               {caldav.broken.map((id) => <li key={id}><BrokenAccountRow remove={() => caldav.remove(id)} /></li>)}
               <li><button type="button" className="list-link calendar-add-account" onClick={(event) => add(event.currentTarget)}>
                 <span><Plus aria-hidden size={16} /> Add calendar</span>
@@ -138,6 +141,15 @@ export function CalendarHome({ settings = false, shortcutClose, reviewRange }: {
       {events || calendarDialog}
     </>;
   }
+
+  if (windowsDesktop && shortcutClose) return <>
+    {events || <section className="desktop-calendar-view">
+      <button type="button" className="text-button" data-android-back onClick={shortcutClose}>Back</button>
+      <h1>Calendars</h1>
+      <button type="button" className="primary" onClick={(event) => open(event.currentTarget, { screen: 'connect', adding: true })}>Connect calendar</button>
+    </section>}
+    {calendarDialog}
+  </>;
 
   // One Home row, like the other lists (DS-CAL-04): today's count opens today's Day view, or Connect when none is set up.
   return <section className="calendar-home" aria-label="Calendar">
@@ -251,6 +263,13 @@ export function CalendarConnection({ onClose, onDone, onCalDavConnected, trigger
                 item.url === entry.url ? { ...item, visible: true } : item), entry.url)
                 .then(onDone).catch((failure) => setProblem(message(failure))).finally(() => setBusy(false));
             }}><span>{entry.name}<small className="calendar-source-label">{entry.sourceLabel ?? 'CalDAV'}</small></span><ChevronRight aria-hidden size={16} /></button></li>) ?? [])}
+          {windowsDesktop && !calendar.sources.some((source) => source.account?.provider === 'local') && <li>
+            <button type="button" className="list-link" disabled={busy} onClick={() => {
+              setBusy(true);
+              setProblem('');
+              void calendar.addLocal().then(onDone).catch((failure) => setProblem(message(failure))).finally(() => setBusy(false));
+            }}><span>Local calendar<small className="calendar-source-label">Events stay on this device.</small></span><ChevronRight aria-hidden size={16} /></button>
+          </li>}
           {supportsAndroidCalendar() && <li><button type="button" className="list-link" onClick={() => void discover(true)}>
             Android calendars <ChevronRight aria-hidden size={16} /></button></li>}
           <li><button type="button" className="list-link" onClick={() => { setProblem(''); setScreen('caldav'); }}>

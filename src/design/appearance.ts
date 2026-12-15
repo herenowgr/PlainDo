@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { windowsDesktop } from '../platform/windows.ts';
 
 export type Appearance = 'system' | 'light' | 'dark' | 'amoled';
 type StoredAppearance = { format: 1; revision: number; mode: Appearance };
@@ -10,9 +11,9 @@ const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
 function browserAppearance(): Appearance {
   try {
     const saved = window.localStorage.getItem(storageKey);
-    if (saved === 'light' || saved === 'dark' || saved === 'amoled') return saved;
+    if (saved === 'system' || saved === 'light' || saved === 'dark' || saved === 'amoled') return saved;
   } catch { /* An unavailable preference store uses the system theme. */ }
-  return 'system';
+  return windowsDesktop ? 'dark' : 'system';
 }
 
 let appearance = browserAppearance();

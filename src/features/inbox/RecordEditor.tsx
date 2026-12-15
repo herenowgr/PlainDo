@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, X } from 'lucide-react';
+import { windowsDesktop } from '../../platform/windows.ts';
 import { Fragment, useContext, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Select } from '../../design/Select.tsx';
@@ -45,7 +46,7 @@ const fieldLabels: Record<Field, string> = {
 const mainFields = new Set<Field>(['projects', 'contexts', 'priority', 'due', 'who', 'h']);
 
 export function RecordEditor({
-  formId, destination, item, draft, seedRaw, initialUploads, today, records, savedContexts, initialProject, parent, subtasks, calendarTransfer = false, canGoBack, onCancel, onError, onSave,
+  formId, destination, item, draft, seedRaw, initialUploads, today, records, savedContexts, initialProject, initialContext, openDetails, changeDestination, destinationOptions, focusField, desktopMoveItem, desktopCalendarWritable, parent, subtasks, calendarTransfer = false, canGoBack, onCancel, onError, onSave,
 }: {
   formId: string;
   destination: EditableFile;
@@ -57,6 +58,13 @@ export function RecordEditor({
   records: LocatedRecord[];
   savedContexts: readonly string[];
   initialProject?: string;
+  initialContext?: string;
+  openDetails?: boolean;
+  focusField?: string;
+  desktopMoveItem?: (description: string, calendar: boolean) => void;
+  desktopCalendarWritable?: boolean;
+  changeDestination?: (file: EditableFile) => void;
+  destinationOptions?: readonly EditableFile[];
   parent?: LocatedRecord;
   subtasks?: LocatedRecord[];
   calendarTransfer?: boolean;
@@ -110,13 +118,18 @@ export function RecordEditor({
   const name = listNames[destination];
   const candidate = raw === undefined ? item?.record ?? null : parseRecord(raw);
   const incompatible = moving ? incompatibleFields(candidate, destination) : [];
-  const originalContexts = initialRecord?.contexts ?? [];
+  const originalContexts = initialRecord?.contexts ?? (initialContext ? [initialContext] : []);
   const projects = new Set(records.filter(({ file, record }) => file === 'projects.txt' && record.status === 'open' && record.projects[0])
     .map(({ record }) => record.projects[0]));
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (item) heading.current?.focus();
-  }, [item]);
+    if (focusField) {
+      const target = document.getElementById(`${formId}-${focusField}`);
+      const details = target?.closest<HTMLDetailsElement>('details');
+      if (details) details.open = true;
+      target?.focus();
+    } else if (item) heading.current?.focus();
+  }, [item, focusField, formId]);
 
   function getValue(field: Field) {
     if (field === 'projects' && initialProject) return initialProject;
@@ -185,8 +198,9 @@ export function RecordEditor({
 
   const filePaths = getValue('file').split('\n').filter(Boolean);
   const isAction = destination === 'todo.txt';
-  const primaryFields = editableFields[destination].filter((field) => mainFields.has(field) ||
-    (destination === 'ticklers.txt' && field === 't') || (destination === 'projects.txt' && field === 'file'));
+  const primaryFields = editableFields[destination].filter((field) =>
+    (!windowsDesktop || (field !== 'priority' && field !== 'file')) &&
+    (mainFields.has(field) || (destination === 'ticklers.txt' && field === 't') || (destination === 'projects.txt' && field === 'file')));
   const optionalFields = editableFields[destination].filter((field) => !primaryFields.includes(field) && !(isAction && field === 'est'));
   const pairPriorityAndDue = primaryFields.includes('priority') && primaryFields.includes('due');
   const projectTags = getValue('projects').split(/\s+/u).filter(Boolean);
@@ -216,14 +230,32 @@ export function RecordEditor({
 
   function renderField(field: Field) {
     if (field === 'projects' && initialProject) return <p className="editor-project-destination">
-      <span className="editor-picker-label">Project</span>
+      <span className="editor-picker-label" data-desktop-field="projects">Project</span>
       <span>+{initialProject}</span>
     </p>;
     if (field === 'projects' && destination !== 'projects.txt') {
       const available = [...new Set([...projects, ...Object.keys(newProjects)])]
         .filter((tag) => !projectTags.includes(tag)).sort((a, b) => a.localeCompare(b));
+      if (windowsDesktop) return <label>
+        <span data-desktop-field={projectTags.length ? 'projects' : undefined}>Project</span>
+        <select {...fieldProps('projects')} value={projectTags[0] ?? ''} onChange={(event) => {
+          const chosen = event.currentTarget.value;
+          if (chosen === 'new-project') { setTagEditor('project'); return; }
+          updateTags('projects', chosen ? [...new Set([chosen, ...projectTags.slice(1)])] : projectTags.slice(1));
+        }}>
+          <option value="">None</option>
+          {[...new Set([...projectTags, ...available])].map((tag) => {
+            const title = records.find(({ file, record }) => file === 'projects.txt' && record.projects[0] === tag)?.record.description;
+            return <option key={tag} value={tag}>{title ?? `+${tag}`}</option>;
+          })}
+          <option value="new-project">New project</option>
+        </select>
+        {projectTags.slice(1).length > 0 && <span className="record-controls">{projectTags.slice(1).map((tag) => <button type="button"
+          className="text-button" key={tag} aria-label={`Remove project +${tag}`} onClick={() => updateTags('projects', projectTags.filter((current) => current !== tag))}>+{tag} ×</button>)}</span>}
+        {fieldMessage('projects')}
+      </label>;
       return <div className="editor-contexts" {...fieldProps('projects')} tabIndex={-1}>
-        <span className="editor-picker-label">Projects</span>
+        <span className="editor-picker-label" data-desktop-field={projectTags.length ? 'projects' : undefined}>{windowsDesktop ? 'Project' : 'Projects'}</span>
         <Select label="Choose project" onChange={(value) => {
           if (value === 'new') setTagEditor('project');
           else updateTags('projects', [...projectTags, value.slice(1)]);
@@ -242,8 +274,23 @@ export function RecordEditor({
       const options = [...new Set([...savedContexts.map((name) => `@${name}`), ...newContexts.map((name) => `@${name}`), ...contextTags])]
         .sort((a, b) => a.localeCompare(b));
       const checked = new Map(options.map((tag) => [tag, contextTags.includes(tag)]));
+      if (windowsDesktop) return <label>
+        <span data-desktop-field={contextTags.length ? 'contexts' : undefined}>Context</span>
+        <select {...fieldProps('contexts')} value={contextTags[0] ?? ''} onChange={(event) => {
+          const chosen = event.currentTarget.value;
+          if (chosen === 'new') { setTagEditor('context'); return; }
+          updateTags('contexts', chosen ? [...new Set([chosen, ...contextTags.slice(1)])] : contextTags.slice(1));
+        }}>
+          <option value="">None</option>
+          {options.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
+          <option value="new">New context</option>
+        </select>
+        {contextTags.slice(1).length > 0 && <span className="record-controls">{contextTags.slice(1).map((tag) => <button type="button"
+          className="text-button" key={tag} aria-label={`Remove context ${tag}`} onClick={() => updateTags('contexts', contextTags.filter((current) => current !== tag))}>{tag} ×</button>)}</span>}
+        {fieldMessage('contexts')}
+      </label>;
       return <div className="editor-contexts" {...fieldProps('contexts')} tabIndex={-1}>
-        <span className="editor-picker-label">Contexts</span>
+        <span className="editor-picker-label" data-desktop-field={contextTags.length ? 'contexts' : undefined}>{windowsDesktop ? 'Context' : 'Contexts'}</span>
         <Select label="Choose context" checkedOptions={checked} onChange={(tag) => {
           if (tag === 'new') setTagEditor('context');
           else updateTags('contexts', checked.get(tag) ? contextTags.filter((entry) => entry !== tag) : [...contextTags, tag]);
@@ -309,13 +356,21 @@ export function RecordEditor({
       const details = (event.target as HTMLElement).closest<HTMLDetailsElement>('.record-editor-details');
       if (details) details.open = true;
     }}>
-      <button type="button" className="text-button" data-android-back={moving || undefined} onClick={leave}>
-        <ArrowLeft aria-hidden size={18} /> {moving ? 'Back' : 'Cancel'}
-      </button>
-      <h1 tabIndex={-1} ref={heading}>{moving || calendarTransfer ? `Move to ${name}` : item
-        ? destination === 'projects.txt' ? 'Edit project' : 'Edit item'
-        : parent ? 'New subtask'
-          : initialProject ? destination === 'waitingfor.txt' ? 'New waiting item' : 'New action' : `New item in ${name}`}</h1>
+      {windowsDesktop ? <header className="desktop-record-heading">
+        <h2 tabIndex={-1} ref={heading}>{calendarTransfer ? 'Move to list' : moving ? `Move to ${name}` : item ? item.record.description
+          : parent ? 'New subtask' : initialProject ? destination === 'waitingfor.txt' ? 'Add waiting item' : 'New Action' : 'New Item'}</h2>
+        <button type="button" className="desktop-icon-button" aria-label="Close editor" data-android-back={moving || undefined} onClick={leave}>
+          <X aria-hidden size="1.05em" />
+        </button>
+      </header> : <>
+        <button type="button" className="text-button" data-android-back={moving || undefined} onClick={leave}>
+          <ArrowLeft aria-hidden size={18} /> {moving ? 'Back' : 'Cancel'}
+        </button>
+        <h1 tabIndex={-1} ref={heading}>{moving || calendarTransfer ? `Move to ${name}` : item
+          ? destination === 'projects.txt' ? 'Edit project' : 'Edit item'
+          : parent ? 'New subtask'
+            : initialProject ? destination === 'waitingfor.txt' ? 'New waiting item' : 'New action' : `New item in ${name}`}</h1>
+      </>}
       {calendarTransfer && <p>Review the event details in the description before saving the list record.</p>}
       {raw === undefined ? (
         <>
@@ -324,6 +379,9 @@ export function RecordEditor({
             setDescription(event.currentTarget.value);
           }} required autoFocus={!item} /></label>
           {fieldMessage('description')}
+          {changeDestination && <label>{calendarTransfer ? 'Destination' : 'Save to'}<select value={destination} onChange={(event) => changeDestination(event.currentTarget.value as EditableFile)}>
+            {(destinationOptions ?? Object.keys(editableFields) as EditableFile[]).map((file) => <option key={file} value={file}>{file === 'todo.txt' ? 'All Actions' : listNames[file]}</option>)}
+          </select></label>}
           {primaryFields.filter((field) => !pairPriorityAndDue || (field !== 'priority' && field !== 'due'))
             .map((field) => <Fragment key={field}>
               {renderField(field)}
@@ -339,7 +397,7 @@ export function RecordEditor({
           <details className="record-editor-details">
             <summary>More details</summary>
             <div className="editor">
-              {optionalFields.map((field) => <Fragment key={field}>{renderField(field)}</Fragment>)}
+              {optionalFields.filter((field) => !windowsDesktop || field !== 'file').map((field) => <Fragment key={field}>{renderField(field)}</Fragment>)}
               {(destination === 'todo.txt' || destination === 'projects.txt') && (
                 <RelationshipFields records={records} item={item} destination={destination} links={links}
                   control={fieldProps} error={fieldMessage} onChange={(next) => {
@@ -362,6 +420,10 @@ export function RecordEditor({
               )}
             </div>
           </details>
+          {windowsDesktop && (attachments || checklists || filePaths.length > 0) && <details className="record-editor-details" open={openDetails || undefined}>
+            <summary>Files and checklists</summary>
+            {renderField('file')}
+          </details>}
         </>
       ) : (
         <>
@@ -372,6 +434,10 @@ export function RecordEditor({
           <button type="button" className="text-button" onClick={() => { setRaw(undefined); setRemoveIncompatible(false); onError(''); }}>Discard plain-text edits</button>
         </>
       )}
+      {desktopMoveItem && <div className="desktop-editor-move">
+        <button type="button" className="desktop-plain-button" onClick={() => desktopMoveItem(description, false)}>Move to…</button>
+        {desktopCalendarWritable && <button type="button" className="desktop-plain-button" onClick={() => desktopMoveItem(description, true)}>Move to Calendar</button>}
+      </div>}
       {incompatible.length > 0 && (
         <label className="confirmation">
           <input type="checkbox" checked={removeIncompatible} onChange={(event) => setRemoveIncompatible(event.currentTarget.checked)} required />
@@ -458,7 +524,7 @@ function EditorField({
   );
   const label = destination === 'ticklers.txt' && field === 't' ? 'Reminder date'
     : destination === 'projects.txt' && field === 'projects' ? 'Project tag'
-      : fieldLabels[field];
+      : windowsDesktop && field === 'due' ? 'Due' : windowsDesktop && field === 'est' ? 'Estimate (minutes)' : fieldLabels[field];
   const options = field === 'h'
     ? Object.entries(horizons).map(([key, title]) => [key, `H${key} · ${title}`])
     : field === 'priority' ? [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((letter) => [letter, letter]) : undefined;
@@ -466,7 +532,7 @@ function EditorField({
 
   return (
     <label>
-      {label}
+      <span data-desktop-field={value ? field : undefined}>{label}</span>
       {options ? (
         <Select label={label} value={value} onChange={onChange}>
           <option value="">{required ? 'Select' : 'None'}</option>

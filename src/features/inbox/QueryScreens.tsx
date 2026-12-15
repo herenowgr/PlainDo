@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import {
-  ArrowDown, ArrowLeft, ArrowUp, BookOpen, Briefcase, CalendarDays, Car, Check, Clock, Ellipsis, Flag, Heart, Hourglass, House,
+  ArrowDown, ArrowLeft, ArrowUp, BookOpen, Briefcase, CalendarDays, Car, Check, ChevronRight, Clock, Ellipsis, Flag, Heart, Hourglass, House,
   Inbox, Layers, Lightbulb, List, Mail, Phone, Search, ShoppingCart, Star, Target, User, Zap,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
+import { windowsDesktop } from '../../platform/windows.ts';
 import type { FormEvent, ReactNode } from 'react';
 import { Select } from '../../design/Select.tsx';
 import { CompactDialog } from '../../design/CompactDialog.tsx';
@@ -42,6 +44,7 @@ export function SearchScreen({ records, filters, today, source, onSource, onChan
   const account = calendar?.account;
   const selectedSource = account ? source : 'lists';
   const query = filters.query ?? '';
+  const [desktopQuery, setDesktopQuery] = useState(query);
   const hasQuery = searchTerms(query).length > 0;
   const hasListFilters = !!(filters.sources?.length || filters.availableOnly || filters.context || filters.energy ||
     filters.project || filters.priority || filters.maxEstimate || filters.due || filters.archiveSource || filters.archiveStatus);
@@ -49,6 +52,33 @@ export function SearchScreen({ records, filters, today, source, onSource, onChan
   const search = useRef<HTMLInputElement>(null);
   const rows = selectedSource !== 'calendar' && searching ? selectViewRows(records, filters, today) : [];
   const events = useCalendarResults(selectedSource !== 'lists' && hasQuery ? account ?? undefined : undefined, calendar?.sync, query);
+  const groups = collectionFiles.map((file) => {
+    const group = rows.filter((row) => row.file === file);
+    return group.length > 0 && <section className="search-result-group" key={file}>
+      <h2>{listNames[file]}</h2>
+      <ResultRows rows={group} onOpen={onOpen} />
+    </section>;
+  });
+  const calendarResults = account && calendar && selectedSource !== 'lists' && hasQuery &&
+    <CalendarSearchResults account={account} sync={calendar.sync} rows={events} query={query} fallbackFocus={() => search.current?.focus()} />;
+  if (windowsDesktop) return <section className="query-screen desktop-search">
+    <button type="button" className="text-button desktop-page-back" onClick={onBack}><ArrowLeft aria-hidden size={18} /> Back</button>
+    <h1>Search</h1>
+    <form className="desktop-search-form" role="search" onSubmit={(event) => {
+      event.preventDefault();
+      onSource('all');
+      onChange({ query: desktopQuery.trim() });
+      search.current?.focus();
+    }}>
+      <label>{account ? 'Search lists and calendar' : 'Search lists'}
+        <input ref={search} type="search" value={desktopQuery} autoFocus onChange={(event) => setDesktopQuery(event.currentTarget.value)} />
+      </label>
+      <button type="submit" className="primary">Search</button>
+    </form>
+    {hasQuery && (rows.length === 0 && !account
+      ? <p role="status" className="desktop-search-empty">No matching items.</p>
+      : <>{groups}{calendarResults}</>)}
+  </section>;
   return (
     <section className="query-screen">
       <button type="button" className="text-button" onClick={onBack}><ArrowLeft aria-hidden size={18} /> Back</button>
@@ -71,20 +101,13 @@ export function SearchScreen({ records, filters, today, source, onSource, onChan
       </div>
       <p className="view-result-count" role="status">{searching ? resultCount(rows.length + events.length)
         : selectedSource === 'calendar' ? 'Enter a search term.' : 'Enter a search term or apply a filter.'}</p>
-      {collectionFiles.map((file) => {
-        const group = rows.filter((row) => row.file === file);
-        return group.length > 0 && <section className="search-result-group" key={file}>
-          <h2>{listNames[file]}</h2>
-          <ResultRows rows={group} onOpen={onOpen} />
-        </section>;
-      })}
-      {account && calendar && selectedSource !== 'lists' && hasQuery &&
-        <CalendarSearchResults account={account} sync={calendar.sync} rows={events} query={query} fallbackFocus={() => search.current?.focus()} />}
+      {groups}
+      {calendarResults}
     </section>
   );
 }
 
-export function MyViews({ views, records, today, onOpen, onNew, onReorder, onBack, onSearch, onDelete }: {
+export function MyViews({ views, records, today, onOpen, onNew, onReorder, onBack, onSearch, onDelete, iconFor }: {
   views: CustomView[];
   records: LocatedRecord[];
   today: string;
@@ -93,6 +116,7 @@ export function MyViews({ views, records, today, onOpen, onNew, onReorder, onBac
   onReorder: (views: CustomView[]) => void;
   onBack: () => void;
   onSearch: () => void;
+  iconFor?: (id: string) => LucideIcon | undefined;
   onDelete: (view: CustomView) => Promise<boolean | undefined>;
 }) {
   const [deleting, setDeleting] = useState<CustomView>();
@@ -120,18 +144,26 @@ export function MyViews({ views, records, today, onOpen, onNew, onReorder, onBac
   }
 
   return (
-    <section className="query-screen">
-      <nav className="my-views-header" aria-label="My Views navigation">
-        <button type="button" className="text-button" onClick={onBack}><ArrowLeft aria-hidden size={18} /> Home</button>
-        <button type="button" className="text-button search-trigger" onClick={onSearch}><Search aria-hidden size={18} /> Search</button>
-      </nav>
-      <div className="my-views-header">
-        <h1 ref={heading} tabIndex={-1}>My Views</h1>
-        {views.length > 0 && <button type="button" className="primary" onClick={onNew}>New view</button>}
-      </div>
+    <section className={windowsDesktop ? 'query-screen desktop-my-views' : 'query-screen'}>
+      {windowsDesktop ? <>
+        <button type="button" className="text-button desktop-page-back" onClick={onBack}><ArrowLeft aria-hidden size={18} /> Back</button>
+        <div className="my-views-header">
+          <h1 ref={heading} tabIndex={-1}>My Views</h1>
+          <button type="button" className="text-button search-trigger" onClick={onSearch}><Search aria-hidden size={18} /> Search</button>
+        </div>
+      </> : <>
+        <nav className="my-views-header" aria-label="My Views navigation">
+          <button type="button" className="text-button" onClick={onBack}><ArrowLeft aria-hidden size={18} /> Home</button>
+          <button type="button" className="text-button search-trigger" onClick={onSearch}><Search aria-hidden size={18} /> Search</button>
+        </nav>
+        <div className="my-views-header">
+          <h1 ref={heading} tabIndex={-1}>My Views</h1>
+          {views.length > 0 && <button type="button" className="primary" onClick={onNew}>New view</button>}
+        </div>
+      </>}
       {views.length ? <ul className="records saved-views">
         {views.map((view, index) => <li key={view.id}>
-          <ViewLink view={view} count={selectViewRows(records, view.filters, today).length} onClick={() => onOpen(view)} />
+          <ViewLink view={view} icon={iconFor?.(view.id)} count={selectViewRows(records, view.filters, today).length} onClick={() => onOpen(view)} />
           {views.length > 1 && <div className="record-controls">
             <button type="button" className="text-button view-icon-button" aria-label={`Move ${view.name} up`} disabled={index === 0}
               onClick={() => reorder(index, -1)}><ArrowUp aria-hidden size={18} /></button>
@@ -152,8 +184,8 @@ export function MyViews({ views, records, today, onOpen, onNew, onReorder, onBac
           </details>
         </li>)}
       </ul> : <div className="empty-actions">
-        <p>No saved views.</p>
-        <button type="button" className="primary" onClick={onNew}>New view</button>
+        <p>{windowsDesktop ? 'No saved views yet.' : 'No saved views.'}</p>
+        {!windowsDesktop && <button type="button" className="primary" onClick={onNew}>New view</button>}
       </div>}
       {deleting && <CompactDialog title="Delete view?" busy={busy} onCancel={() => setDeleting(undefined)}>
         <p>{deleting.name}</p>
@@ -168,11 +200,12 @@ export function MyViews({ views, records, today, onOpen, onNew, onReorder, onBac
   );
 }
 
-export function ViewLink({ view, count, onClick }: { view: CustomView; count: number; onClick: () => void }) {
-  const Icon = icons[view.icon];
+export function ViewLink({ view, count, onClick, icon }: { view: CustomView; count: number; onClick: () => void; icon?: LucideIcon }) {
+  const Icon = icon ?? icons[view.icon];
   return <button type="button" className="list-link saved-view-link" onClick={onClick}>
-    <span><Icon data-view-color={view.color} aria-hidden size={20} /> {view.name}</span>
-    <span>{count}</span>
+    <span className={windowsDesktop ? 'list-name' : undefined}><Icon data-view-color={view.color} aria-hidden size={windowsDesktop ? '1.1em' : 20} /> {view.name}</span>
+    {windowsDesktop ? <span className="desktop-overview-status">{count} {count === 1 ? 'action' : 'actions'} <ChevronRight aria-hidden size="1em" /></span>
+      : <span>{count}</span>}
   </button>;
 }
 
@@ -286,7 +319,7 @@ function resultCount(count: number) {
   return count === 0 ? 'No matching records.' : count === 1 ? '1 result' : `${count} results`;
 }
 
-function ResultRows({ rows, onOpen, showSource, readOnlyArchive }: {
+export function ResultRows({ rows, onOpen, showSource, readOnlyArchive }: {
   rows: LocatedRecord[]; onOpen: OpenRow; showSource?: boolean; readOnlyArchive?: boolean;
 }) {
   return <ul className="records">

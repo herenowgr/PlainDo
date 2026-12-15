@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import {
-  Archive, ArrowLeft, Bell, BookOpen, Bookmark, ChevronRight, Circle, ClipboardCheck, Compass, Ellipsis, Folder, Hourglass,
+  Archive, ArrowLeft, Bell, BookOpen, Bookmark, CalendarDays, ChevronRight, Circle, CircleHelp, ClipboardCheck, Compass, Ellipsis, Folder, House, Hourglass,
   Inbox, ListChecks, Pencil, Plus, Search, Settings, Zap,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Select } from '../../design/Select.tsx';
 import { isTauri } from '@tauri-apps/api/core';
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import type { DragEvent, FormEvent, ReactNode } from 'react';
 import { version as appVersion } from '../../../package.json';
 import { captureInInbox } from '../../application/inboxFlow.ts';
 import { dueReminderCounts } from '../../application/reminders.ts';
 import { prepareSharedRecord } from '../../application/sharedCapture.ts';
-import { beginMoveToCalendar, beginMoveToList, eventDraftForRecord, listDraftForEvent, transferableRecord, transferListDestinations } from '../../application/calendarTransfers.ts';
+import { beginMoveToCalendar, beginMoveToList, calendarFieldLoss, eventDraftForRecord, listDraftForEvent, transferableRecord, transferListDestinations } from '../../application/calendarTransfers.ts';
 import { canWriteCalendar } from '../../calendar/calendars.ts';
 import { isAndroidCalendarAddress } from '../../calendar/androidEvents.ts';
 import type { CalendarOccurrence, EventDraft } from '../../calendar/events.ts';
@@ -20,7 +20,7 @@ import { useCalendar } from '../calendar/CalendarContext.tsx';
 import { CalendarConnection, CalendarHome } from '../calendar/CalendarHome.tsx';
 import { CalendarTransferContext, useTransferCalendarResources } from '../calendar/CalendarTransferContext.tsx';
 import { EventEditor } from '../calendar/EventEditor.tsx';
-import { canMoveRecordTo, editableFiles, listNames, projectSuggestion, saveRecord } from '../../application/recordEditor.ts';
+import { canMoveRecordTo, editableFiles, FieldError, listNames, projectSuggestion, saveRecord } from '../../application/recordEditor.ts';
 import { addContext, changeContext, contextCatalog } from '../../application/contextCatalog.ts';
 import { ContextSettings } from '../settings/ContextSettings.tsx';
 import type { EditableFile, RelationshipDraft } from '../../application/recordEditor.ts';
@@ -70,7 +70,7 @@ import type { PreviewState } from '../../repository/previewCollection.ts';
 import { horizons, RecordEditor } from './RecordEditor.tsx';
 import { CompletionDialog, DestructiveDialog } from './LifecyclePanel.tsx';
 import type { DestructiveRequest, LifecycleRequest } from './LifecyclePanel.tsx';
-import { MyViews, SavedViewScreen, SearchScreen, ViewEditor, ViewLink } from './QueryScreens.tsx';
+import { MyViews, ResultRows, SavedViewScreen, SearchScreen, ViewEditor, ViewLink } from './QueryScreens.tsx';
 import type { SearchSource } from './QueryScreens.tsx';
 import { FilterFields, FilterPanel, QuickFilters } from './ViewFilters.tsx';
 import { AttachmentsContext, PendingFileDestinations, RecordFileLinks } from './Attachments.tsx';
@@ -84,6 +84,22 @@ import { useModalDialog } from '../useModalDialog.ts';
 import { SharedCapture } from './SharedCapture.tsx';
 import { undoNoticeTimeout } from '../../design/undoTimeout.ts';
 import { groupedUndo } from '../../application/undoGroup.ts';
+import { DesktopFrame } from '../desktop/DesktopFrame.tsx';
+import { windowsDesktop } from '../../platform/windows.ts';
+import { preflightFolderWrite, stageDesktopFile } from '../../platform/localFolder.ts';
+import { DesktopImport } from '../desktop/DesktopImport.tsx';
+import { DesktopToday } from '../desktop/DesktopToday.tsx';
+import { DesktopFilters } from '../desktop/DesktopFilters.tsx';
+import { DesktopSettings } from '../desktop/DesktopSettings.tsx';
+import type { DesktopSetting } from '../desktop/DesktopSettings.tsx';
+import { DesktopHelp } from '../desktop/DesktopHelp.tsx';
+import { DesktopReference } from '../desktop/DesktopReference.tsx';
+import { relocateDesktopFile } from '../desktop/relocateFile.ts';
+import { DesktopViewEditor, desktopViewIcon, savedDesktopViewIcons, writeDesktopViewIcon } from '../desktop/DesktopViewEditor.tsx';
+import type { DesktopViewIcon } from '../desktop/DesktopViewEditor.tsx';
+import { readAppearance } from '../../design/appearance.ts';
+import { DesktopCalendarMove, DesktopMove, recordDragType } from '../desktop/DesktopMove.tsx';
+import { attachmentPath } from '../../core/models/attachments.ts';
 import './preview.css';
 import './views.css';
 import './attachments.css';
@@ -102,26 +118,31 @@ function closeRowMenus(target?: Node, restoreFocus = false) {
   return closed;
 }
 
-type SearchPage = { kind: 'search'; from: ReturnType<typeof list> | { kind: 'project'; raw: string } | { kind: 'views'; id?: string } };
-type QueryPage = SearchPage | { kind: 'views'; id?: string; editing?: boolean; filters?: ViewFilters; origin?: SearchPage | ReturnType<typeof list> };
+type ContextPage = { kind: 'context'; name: string };
+type OverviewSubset = 'overdue' | 'follow-ups';
+type SearchPage = { kind: 'search'; from: ReturnType<typeof list> | ContextPage | { kind: 'project'; raw: string } | { kind: 'views'; id?: string } };
+type QueryPage = SearchPage | ContextPage | { kind: 'views'; id?: string; editing?: boolean; filters?: ViewFilters; origin?: SearchPage | ContextPage | ReturnType<typeof list> };
+type CalendarPage = { kind: 'calendarShortcut'; back?: Page; connectOnOpen?: boolean; range?: { mode: 'day' | 'week' | 'agenda'; date: string } };
+type ListScreen = { kind: 'list'; name: ListPage; backTo?: ListPage; subset?: OverviewSubset };
+
 type Page =
-  | { kind: 'list'; name: ListPage; backTo?: ListPage }
+  | CalendarPage
+  | ListScreen
   | QueryPage
   | { kind: 'closedRecord'; source: LocatedRecord; from: QueryPage }
   | { kind: 'project'; raw: string }
   | { kind: 'capture'; from: ListPage }
   | { kind: 'share'; from: ListPage; draft: SharedDraft }
-  | { kind: 'calendarShortcut'; back?: ReviewPage; range?: { mode: 'week' | 'agenda'; date: string } }
   | { kind: 'checklists'; back?: ReviewPage }
   | { kind: 'checklist'; path: string; back: Page; review?: ReturnType<typeof weeklyReview>; session?: ReviewSession; notice?: string }
-  | { kind: 'settings'; from: ListPage }
+  | { kind: 'settings'; from: ListPage; section?: DesktopSetting }
   | { kind: 'weeklyReview'; from: ListPage }
   | { kind: 'help'; from: ListPage }
   | { kind: 'chooseMove'; from: ListPage; item: LocatedRecord; fromProject?: string; draft?: string }
-  | { kind: 'moveToCalendar'; from: ListPage; item: LocatedRecord; fromProject?: string; draft?: string }
+  | { kind: 'moveToCalendar'; from: ListPage; item: LocatedRecord; fromProject?: string; draft?: string; date?: string; time?: string }
   | { kind: 'chooseCalendarList'; event: CalendarOccurrence; returnTo?: QueryPage }
   | { kind: 'editor'; from: ListPage; item?: LocatedRecord; destination: EditableFile; draft?: string;
-      fromProject?: string; initialProject?: string; parent?: LocatedRecord; returnTo?: QueryPage | ReviewPage;
+      fromProject?: string; initialProject?: string; initialContext?: string; openDetails?: boolean; chooseDestination?: boolean; focusField?: string; parent?: LocatedRecord; returnTo?: QueryPage | ReviewPage | CalendarPage | ListScreen;
       calendarTransfer?: { event: CalendarOccurrence; id: string };
       shared?: { draft: SharedDraft; raw: string; uploads: AttachmentUpload[] } };
 type ReviewPage = Extract<Page, { kind: 'checklist' }> & { session: ReviewSession };
@@ -157,6 +178,14 @@ function completionHaptic() {
 const ActiveProjectsContext = createContext<ReadonlySet<string> | null>(null);
 
 /** Fields the lists already present in their own way; any other field is shown as it is (BF-01). */
+function undoSnapshotKey({ undo, occurrences, ticklerHold }: PreviewState) {
+  // The native journal can reorder JSON object keys as it acknowledges pending writes.
+  return JSON.stringify([undo, occurrences, ticklerHold], (_key, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([first], [second]) => first.localeCompare(second)))
+      : value);
+}
+
 const presentedFields = new Set(['due', 't', 'rec', 'who', 'h', 'url', 'file', 'id', 'parent', 'after', 'from', 'pri', 'status', 'est', weeklyReviewField, weeklyReviewRun]);
 
 const listIcons: Record<CollectionFile, LucideIcon> = {
@@ -256,7 +285,13 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     if (!held) setUndoResume(Date.now() + undoNoticeTimeout());
   };
   const saving = useRef(false);
+  const dragged = useRef<LocatedRecord>(undefined);
   const [page, setPage] = useState<Page>(list('Home'));
+  const [calendarPaneOpen, setCalendarPaneOpen] = useState(true);
+  const [contextFilters, setContextFilters] = useState<Record<string, ViewFilters>>({});
+  const viewsOrigin = useRef<Page>(list('Home'));
+  const desktopSettingsOrigin = useRef<Page>(list('Home'));
+  const desktopHelpOrigin = useRef<Page>(list('Home'));
   // DS-UNDO-02: an editor opened from the list pauses the notice, so moves made one after another can join it.
   const undoPaused = undoHeld || page.kind === 'editor' || page.kind === 'capture';
   const undoNotice = noticeUntil && noticeUntil !== expiredNotice && (undoPaused || undoDeadline > Date.now()) ? state.undo : null;
@@ -274,6 +309,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   const reviewReturn = useRef<{ name: ListPage; page: ReviewPage; projects?: { filters?: ViewFilters; uncoveredOnly: boolean } }>(undefined);
   const reviewPosition = useRef<{ run: string; step: ReviewStep; top?: number }>(undefined);
   const [uncoveredProjectsOnly, setUncoveredProjectsOnly] = useState(false);
+  const [referenceFiles, setReferenceFiles] = useState(false);
+  const [desktopViewIcons, setDesktopViewIcons] = useState<Record<string, DesktopViewIcon>>({});
   const [archiveLimit, setArchiveLimit] = useState(archiveBatchSize);
   const [searchFilters, setSearchFilters] = useState<ViewFilters>({});
   const [searchSource, setSearchSource] = useState<SearchSource>('all');
@@ -309,11 +346,17 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     return () => window.clearTimeout(timer);
   }, [noticeUntil, undoPaused, undoDeadline]);
   const views = journal.views?.items ?? [];
+  useEffect(() => {
+    if (!windowsDesktop || !attachments) return;
+    let active = true;
+    void savedDesktopViewIcons(attachments).then((icons) => { if (active) setDesktopViewIcons(icons); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [attachments]);
   const verified = useMemo(() => new Map((state.occurrences ?? [])
     .filter((proof) => unchangedSuccessor(records, proof))
     .map((proof) => [proof.archived, proof])), [records, state.occurrences]);
 
-  const reminders = !!journal.webdav && isTauri();
+  const reminders = !!journal.webdav && isTauri() && !windowsDesktop;
   useEffect(() => {
     if (!reminders) return;
     let active = true;
@@ -420,7 +463,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
 
   function browseKey(value: Page) {
     if (value.kind === 'project') return `project:${value.raw}`;
-    if (value.kind === 'list' && value.name !== 'Home') return `list:${value.name}`;
+    if (value.kind === 'list' && value.name !== 'Home') return `list:${value.name}:${value.subset ?? ''}`;
+    if (value.kind === 'context') return `context:${value.name}`;
   }
 
   function navigate(next: Page) {
@@ -495,21 +539,27 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           navigate(page.back ?? list('Home')); break;
         case 'project':
           navigate(projectOrigin.current ?? list('projects.txt')); break;
+        case 'context':
+          navigate(list('Home')); break;
         case 'search': case 'closedRecord':
           navigate(page.from); break;
         case 'share':
           shell.current?.querySelector<HTMLButtonElement>('[data-android-back]')?.click(); break;
-        case 'capture': case 'settings':
+        case 'capture':
           navigate(list(page.from)); break;
-        case 'weeklyReview': case 'help':
+        case 'settings':
+          closeSettings(page); break;
+        case 'weeklyReview':
           navigate({ kind: 'settings', from: page.from }); break;
+        case 'help':
+          navigate(windowsDesktop ? desktopHelpOrigin.current : { kind: 'settings', from: page.from }); break;
         case 'chooseCalendarList':
           navigate(page.returnTo ?? list('Home')); break;
         case 'views':
           navigate(page.origin ?? (page.editing ? { kind: 'views', id: page.id } : page.id ? { kind: 'views' } : list('Home'))); break;
         case 'editor':
           if (page.item && page.item.file !== page.destination) {
-            shell.current?.querySelector<HTMLButtonElement>('#record-editor [data-android-back]')?.click();
+            document.querySelector<HTMLButtonElement>('#record-editor [data-android-back]')?.click();
           } else backFromEditor(page);
           break;
         case 'moveToCalendar':
@@ -734,24 +784,38 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     }
     saving.current = true;
     try {
-      const proposed = { ...journalChange(journal, next, kind), uploads: addStagedUploads(journal, next.collection, staged) };
-      if (shareId) proposed.acceptedShares = [...(journal.acceptedShares ?? []), shareId];
-      const unused = unusedQueuedUploads(proposed);
-      if (unused.length) proposed.uploads = proposed.uploads?.filter((upload) => !unused.includes(upload));
-      const result = await store.compareAndWrite(journal.revision, proposed).catch(() =>
-        store.compareAndWrite(journal.revision, proposed));
-      if (result.current) receive(result.current);
-      if (result.saved) {
-        const remaining = new Set(proposed.uploads?.map(({ id }) => id));
-        for (const { id } of [...unused, ...staged]) {
-          if (!remaining.has(id)) void attachments?.discard(id).catch(() => undefined);
+      if (windowsDesktop && storage === 'folder' && journal.webdav && kind !== 'activateTicklers') {
+        const changed = collectionFiles.filter((file) => next.collection[file] !== journal.snapshot.collection[file]);
+        await preflightFolderWrite(journal.webdav.account.endpoint, changed);
+      }
+      let base = journal;
+      for (let attempt = 0; attempt < (windowsDesktop ? 4 : 1); attempt++) {
+        const proposed = { ...journalChange(base, next, kind), uploads: addStagedUploads(base, next.collection, staged) };
+        if (shareId) proposed.acceptedShares = [...(base.acceptedShares ?? []), shareId];
+        const unused = unusedQueuedUploads(proposed);
+        if (unused.length) proposed.uploads = proposed.uploads?.filter((upload) => !unused.includes(upload));
+        const result = await store.compareAndWrite(base.revision, proposed).catch(() =>
+          store.compareAndWrite(base.revision, proposed));
+        if (result.current) receive(result.current);
+        if (result.saved) {
+          const remaining = new Set(proposed.uploads?.map(({ id }) => id));
+          for (const { id } of [...unused, ...staged]) {
+            if (!remaining.has(id)) void attachments?.discard(id).catch(() => undefined);
+          }
+          return true;
         }
-        return true;
+        const current = result.current;
+        // A Windows folder refresh can acknowledge the previous move while Undo is being applied.
+        // Retry against that newer journal only when the collection and its Undo snapshot are unchanged.
+        if (!windowsDesktop || !current || current.token !== base.token ||
+          collectionFiles.some((file) => current.snapshot.collection[file] !== base.snapshot.collection[file]) ||
+          undoSnapshotKey(current.snapshot) !== undoSnapshotKey(base.snapshot)) break;
+        base = current;
       }
       setError('The collection changed in another window. Review the latest data and try again.');
       return false;
     } catch (failure) {
-      setError(staged.length && failure instanceof Error ? failure.message : 'The collection could not be saved. Try again.');
+      setError((windowsDesktop || staged.length) && failure instanceof Error ? failure.message : 'The collection could not be saved. Try again.');
       return false;
     } finally {
       saving.current = false;
@@ -817,6 +881,53 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     navigate(list(page.from));
   }
 
+  async function importDesktopFiles(paths?: string[]) {
+    if (!attachments || !journal.webdav) return;
+    const occupied = occupiedAttachmentPaths(journal);
+    const chosen = await (paths ? Promise.resolve(undefined) : attachments.pick()).catch((failure) => {
+      setError(failure instanceof Error ? failure.message : 'The file picker could not be opened.');
+      return undefined;
+    });
+    const sources = paths ?? (chosen?.file ? [undefined] : []);
+    if (!sources.length) return;
+    setError('');
+    let collection = state.collection;
+    let focusItem: LocatedRecord | undefined;
+    const failures: string[] = [];
+    for (const source of sources) {
+      let stagedId: string | undefined;
+      try {
+        const file = source ? (await stageDesktopFile(source)).file : chosen?.file;
+        if (!file) continue;
+        stagedId = file.id;
+        await preflightFolderWrite(journal.webdav.account.endpoint, ['inbox.txt']);
+        let imported = false;
+        for (let attempt = 0; attempt < 100; attempt++) {
+          const { raw, uploads } = prepareSharedRecord(file.name, [], [file], occupied, today);
+          const path = attachmentPath(uploads[0].path);
+          if (!path) throw new Error('The imported file name is invalid.');
+          if (await attachments.upload(file.id, path, false) === 'collision') continue;
+          collection = saveRecord(collection, { destination: 'inbox.txt', raw });
+          focusItem = readRecords(collection).find((row) => row.file === 'inbox.txt' && metadataValues(row, 'file').includes(uploads[0].path));
+          imported = true;
+          break;
+        }
+        if (!imported) throw new Error('A free file name could not be found.');
+      } catch (failure) {
+        failures.push(failure instanceof Error ? failure.message : 'A file could not be imported.');
+      } finally {
+        if (stagedId) await attachments.discard(stagedId).catch(() => undefined);
+      }
+    }
+    if (collection !== state.collection) {
+      const saved = await commit(collection, 'Imported into Inbox', focusItem ? {
+        kind: 'editor', from: 'inbox.txt', destination: 'inbox.txt', item: focusItem, openDetails: true,
+      } : list('inbox.txt'));
+      if (!saved) setError('The copied file is in files/, and the collection could not save the Inbox item.');
+    }
+    if (failures.length) setError([...new Set(failures)].join(' '));
+  }
+
   function capture(from: ListPage, description: string, destination: EditableFile) {
     if (destination !== 'inbox.txt') {
       navigate({ kind: 'editor', from, destination, draft: description });
@@ -837,7 +948,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       if (!account) throw new Error('Reconnect the calendar account before moving the event.');
       if (staged.length) throw new Error('Save the move before attaching new files to the record.');
       void saveTransfer((current) => beginMoveToList(current, account, event, id, destination, raw, links, newProjects))
-        .then(() => navigate(list(destination)))
+        .then(() => navigate(windowsDesktop ? editor.returnTo ?? list(destination) : list(destination)))
         .catch((failure) => setError(failure instanceof Error ? failure.message : 'The transfer could not be saved.'));
       return;
     }
@@ -925,10 +1036,22 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     return file === 'Home' ? 0 : listRecords(records, file).length;
   }
 
-  const currentList = page.kind === 'list' ? page.name : null;
+  const desktopEditor = windowsDesktop && page.kind === 'editor';
+  const editorOrigin = desktopEditor ? page.returnTo : undefined;
+  const shownSearch = page.kind === 'search' ? page : editorOrigin?.kind === 'search' ? editorOrigin : undefined;
+  const shownCalendar = page.kind === 'calendarShortcut' ? page : editorOrigin?.kind === 'calendarShortcut' ? editorOrigin : undefined;
+  const desktopMove = windowsDesktop && page.kind === 'chooseMove';
+  const desktopViewOrigin = windowsDesktop && page.kind === 'views' && page.editing ? page.origin : undefined;
+  const desktopContext = page.kind === 'context' ? page : desktopViewOrigin?.kind === 'context' ? desktopViewOrigin : desktopEditor && page.returnTo?.kind === 'context' ? page.returnTo : undefined;
   const structuredReview = page.kind === 'checklist' && page.session ? { ...page, session: page.session } : undefined;
+  const returningReview = page.kind === 'editor' && page.returnTo?.kind === 'checklist' && page.returnTo.session
+    ? { ...page.returnTo, session: page.returnTo.session } : undefined;
+  const desktopReview = windowsDesktop ? structuredReview ?? returningReview ?? reviewReturn.current?.page : undefined;
+  const currentList = page.kind === 'list' ? page.name : desktopViewOrigin?.kind === 'list' ? desktopViewOrigin.name : (desktopEditor && !desktopContext && !shownSearch && !shownCalendar) || desktopMove ? page.from
+    : structuredReview && desktopReview ? desktopReview.back.kind === 'list' ? desktopReview.back.name : 'Home' : null;
   const fromReview = !!currentList && reviewReturn.current?.name === currentList;
-  const activeFilters = currentList ? listOptions[currentList] ?? {} : {};
+  const subset = page.kind === 'list' ? page.subset : editorOrigin?.kind === 'list' ? editorOrigin.subset : undefined;
+  const activeFilters = currentList && !subset ? listOptions[currentList] ?? {} : {};
   const activeView = page.kind === 'views' ? views.find(({ id }) => id === page.id) : undefined;
   const hasListFilters = Object.entries(activeFilters).some(([key, value]) => key !== 'sort' && value !== undefined);
   const listRows: Row[] = currentList === 'Next Actions' ? actions.next : currentList === 'todo.txt' ? actions.all
@@ -943,7 +1066,14 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         needsAttention: detail.needsAttention,
         reason: detail.reason || (detail.needsAttention ? 'Needs an available action or waiting item' : undefined) };
     }) : [];
-  const listResults = selectViewRows(listRows, activeFilters, today);
+  const actionOverdue = (row: LocatedRecord) => {
+    const due = dueDate(row);
+    return !!due && due < today;
+  };
+  const followUpToday = (row: LocatedRecord) => dueDate(row) === today;
+  const visibleRows = subset === 'overdue' ? listRows.filter(actionOverdue)
+    : subset === 'follow-ups' ? listRows.filter(followUpToday) : listRows;
+  const listResults = selectViewRows(visibleRows, activeFilters, today);
   const isProjectsList = currentList === 'projects.txt';
   const showUncoveredProjects = isProjectsList && uncoveredProjectsOnly;
   const uncoveredProjects = isProjectsList ? listResults.filter((row) => row.needsAttention) : [];
@@ -954,6 +1084,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   const shell = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [checklistsFooter, setChecklistsFooter] = useState<HTMLElement | null>(null);
+  const [reviewFooter, setReviewFooter] = useState<HTMLElement | null>(null);
   const homeOrigin = useRef<{ list: ListPage; scrollTop: number } | null>(null);
   const wasHome = useRef(true);
   const settingsOrigin = useRef<number | null>(null);
@@ -996,7 +1127,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         return;
       }
     }
-    if ((page.kind === 'views' && !page.editing) || page.kind === 'closedRecord') {
+    if ((page.kind === 'views' && !page.editing) || page.kind === 'closedRecord' || page.kind === 'context') {
       shell.current?.querySelector<HTMLElement>('.query-screen h1')?.focus();
     }
     if (page.kind === 'settings') shell.current?.querySelector<HTMLElement>('#settings-heading')?.focus();
@@ -1065,6 +1196,66 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   function move(item: LocatedRecord, from: ListPage, fromProject?: string) {
     if (inTransfer(item)) { setError(transferLock); return; }
     navigate({ kind: 'chooseMove', from, item, fromProject });
+  }
+
+  function startRecordDrag(event: DragEvent) {
+    const control = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-desktop-record]') : null;
+    const row = control && records.find((item) => recordKey(item) === control.dataset.desktopRecord);
+    if (!row || row.record.status !== 'open' || inTransfer(row)) { event.preventDefault(); return; }
+    dragged.current = row;
+    event.dataTransfer.setData(recordDragType, 'record');
+    event.dataTransfer.effectAllowed = 'move';
+  }
+
+  function moveDestination(destination: ListPage) {
+    if (destination === 'Home' || destination === 'Next Actions' || destination === 'done.txt') return undefined;
+    const accepts = () => !!dragged.current && dragged.current.file !== destination && canMoveRecordTo(dragged.current.file, destination);
+    return { accepts, drop() {
+      const item = dragged.current;
+      dragged.current = undefined;
+      if (!item || inTransfer(item)) return;
+      try {
+        const collection = saveRecord(state.collection, { source: item, destination, raw: item.raw });
+        void commit(collection, `Moved to ${listNames[destination]}`, page);
+      } catch (failure) {
+        navigate({ kind: 'editor', item, destination, from: currentList ?? item.file,
+          focusField: failure instanceof FieldError ? failure.field : undefined });
+      }
+    } };
+  }
+
+  function openCalendarTransfer(movePage: Extract<Page, { kind: 'chooseMove' }>, trigger: HTMLButtonElement | null) {
+    try {
+      transferableRecord(state.collection, movePage.item, windowsDesktop);
+      if (canMoveToCalendar) navigate({ ...movePage, kind: 'moveToCalendar' });
+      else if (trigger) setMoveConnect(trigger);
+    } catch (failure) { if (failure instanceof Error) setError(failure.message); }
+  }
+
+  function dropOnCalendar(date: string, time: string) {
+    const item = dragged.current;
+    dragged.current = undefined;
+    if (!item || inTransfer(item) || !canMoveToCalendar) return;
+    try {
+      transferableRecord(state.collection, item, true);
+      navigate({ kind: 'moveToCalendar', from: currentList ?? item.file, item, date, time });
+    } catch (failure) { if (failure instanceof Error) setError(failure.message); }
+  }
+
+  function calendarMoveDraft(transfer: Extract<Page, { kind: 'moveToCalendar' }>) {
+    const day = transfer.date ?? today;
+    const draft = eventDraftForRecord(transfer.item, day, calendarState?.account?.defaultCalendar ?? '');
+    if (transfer.time) {
+      const [hour, minute] = transfer.time.split(':').map(Number);
+      const end = hour * 60 + minute + 45;
+      const endHour = Math.floor(end / 60) % 24;
+      const endMinute = end % 60;
+      draft.date = day;
+      draft.endDate = end >= 24 * 60 ? offsetDays(day, 1) : day;
+      draft.start = transfer.time;
+      draft.end = `${String(endHour).padStart(2, '0')}:${String(endMinute).padStart(2, '0')}`;
+    }
+    return { ...draft, title: transfer.draft ?? transfer.item.record.description };
   }
 
   function addSubtask(parent: LocatedRecord, from: ListPage, fromProject?: string) {
@@ -1164,47 +1355,110 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     </button>
   );
 
-  return (
-    <CalendarTransferContext.Provider value={journal.webdav ? {
-      transfers,
-      moveToList: (event) => navigate({ kind: 'chooseCalendarList', event, returnTo: page.kind === 'search' ? page : undefined }),
-    } : null}>
-    {reminders && <CalendarNotifications today={today} onError={setCalendarReminderError} />}
-    <AttachmentsContext.Provider value={attachments ? {
-      service: attachments, uploads: journal.uploads ?? [], occupied: () => occupiedAttachmentPaths(journal),
-      isServerRecord: (row) => !!journal.webdav && parseDocument(journal.webdav.files[row.file].text).lines.some(({ raw }) => raw === row.raw),
-      relink, redirect: changeUploadDestination,
-    } : null}>
-    <ChecklistsContext.Provider value={checklists ? { files: checklists, open: (path, row) => {
-      const review = row && weeklyReview(row);
-      if (row && review?.path === samplePath && path === samplePath && review.date <= localDate()) {
-        void launchReview(page, row);
-        return;
-      }
-      navigate({ kind: 'checklist', path, back: page, review: review?.path === path && review.date <= localDate() ? review : undefined });
-    } } : null}>
-    <ActiveProjectsContext.Provider value={activeProjects}>
-    <PendingTransfersContext.Provider value={transferRows}>
-    <main className="shell workspace" ref={shell}>
+  const contextRows = desktopContext ? actions.next.filter(({ record }) => record.contexts.includes(desktopContext.name)) : [];
+  const selectedContextFilters = desktopContext ? contextFilters[desktopContext.name] ?? {} : {};
+  const contextMatches = selectViewRows(contextRows, selectedContextFilters, today);
+  const homeProjectCount = windowsDesktop && currentList === 'Home' ? listRecords(records, 'projects.txt')
+    .filter((row) => projectDetails(row, records, actions).needsAttention).length : 0;
+  const homeOverdueCount = windowsDesktop && currentList === 'Home' ? actions.next.filter(actionOverdue).length : 0;
+  const homeFollowUpCount = windowsDesktop && currentList === 'Home' ? listRecords(records, 'waitingfor.txt').filter(followUpToday).length : 0;
+
+  const editorForm = page.kind === 'editor' && (
+        <RecordEditor
+          formId="record-editor"
+          destination={page.destination}
+          item={page.item}
+          draft={page.draft}
+          seedRaw={page.shared?.raw}
+          initialUploads={page.shared?.uploads}
+          calendarTransfer={!!page.calendarTransfer}
+          today={today}
+          records={records}
+          savedContexts={savedContexts}
+          initialProject={page.initialProject}
+          initialContext={page.initialContext}
+          focusField={page.focusField}
+          desktopMoveItem={windowsDesktop && page.item && page.item.file === page.destination ? (description, toCalendar) => {
+            const item = page.item!;
+            if (toCalendar) {
+              try {
+                transferableRecord(state.collection, item, true);
+                navigate({ kind: 'moveToCalendar', from: page.from, fromProject: page.fromProject, item, draft: description });
+              } catch (failure) { if (failure instanceof Error) setError(failure.message); }
+            } else navigate({ kind: 'chooseMove', from: page.from, fromProject: page.fromProject, item, draft: description });
+          } : undefined}
+          desktopCalendarWritable={canMoveToCalendar}
+          openDetails={page.openDetails}
+          destinationOptions={page.calendarTransfer ? transferListDestinations : undefined}
+          changeDestination={page.chooseDestination || windowsDesktop && page.calendarTransfer
+            ? (destination) => setPage({ ...page, destination }) : undefined}
+          parent={page.parent}
+          subtasks={page.item ? actions.childrenOf.get(recordKey(page.item)) : undefined}
+          canGoBack={() => !saving.current}
+          onCancel={(description) => backFromEditor(page, description)}
+          onError={setError}
+          onSave={(raw, remove, links, staged, newProjects) => applyEditor(page, raw, remove, links, staged, newProjects)}
+        />
+  );
+
+  function closeSettings(settings: Extract<Page, { kind: 'settings' }>) {
+    if (settings.section) navigate({ kind: 'settings', from: settings.from });
+    else navigate(windowsDesktop ? desktopSettingsOrigin.current : list(settings.from));
+  }
+
+  const checklistPage = desktopReview ?? (page.kind === 'checklist' ? page : undefined);
+  const checklistReview = desktopReview ?? structuredReview;
+  const checklistBody = checklistPage && checklists && <ChecklistScreen key={checklistPage.session?.run ?? checklistPage.path} files={checklists} path={checklistPage.path} footer={desktopReview ? reviewFooter : checklistsFooter} desktopPanel={!!desktopReview}
+        review={checklistPage.review} initialNotice={checklistPage.notice} backLabel={desktopReview ? 'Close' : checklistPage.back.kind === 'checklists' ? 'Checklists' : 'Back'}
+        onBack={() => {
+          if (changingReview.current) return;
+          if (desktopReview && page.kind !== 'checklist') { restoreReviewList(); navigate(list(currentList ?? 'Home')); }
+          else navigate(checklistPage.back);
+        }}
+        structured={checklistReview && {
+          session: checklistReview.session, busy: reviewBusy, finish: () => void finishReview(checklistReview),
+          openStep: (destination, step) => void openReviewStep(checklistReview, destination, step),
+          restorePosition: (screen) => {
+            const position = reviewPosition.current;
+            if (position?.run !== checklistReview.session.run) return;
+            const step = Array.from(screen.querySelectorAll<HTMLButtonElement>('[data-review-step]'))
+              .find((button) => button.dataset.reviewStep === position.step.text &&
+                Number(button.dataset.reviewOccurrence) === position.step.occurrence);
+            if (!desktopReview && position.top !== undefined) content.current?.scrollTo(0, position.top);
+            step?.focus({ preventScroll: true });
+            step?.scrollIntoView({ block: 'nearest' });
+          },
+        }} />;
+
+  const workspace = (
+    <main className="shell workspace" ref={shell} inert={desktopEditor || undefined}
+      onDragStart={windowsDesktop ? startRecordDrag : undefined} onDragEnd={windowsDesktop ? () => { dragged.current = undefined; } : undefined}>
       <div className="page-content" ref={content}>
       <p className="projects-coverage-announcement" role="status">{projectCoverageMessage}</p>
       {currentList && (
         <header className="page-header" ref={header}>
           {currentList !== 'Home' && (
             <div className="title-row">
-              <button type="button" className="text-button" onClick={() => page.kind === 'list' && leaveList(page, 'Home')}>
-                <ArrowLeft aria-hidden size={18} /> {fromReview ? 'Weekly Review' : 'Home'}
+              <button type="button" className={windowsDesktop ? 'text-button desktop-back' : 'text-button'}
+                onClick={() => page.kind === 'list' && leaveList(page, 'Home')}>
+                <ArrowLeft aria-hidden size="1em" /> {fromReview ? 'Weekly Review' : windowsDesktop ? 'Back to Home' : 'Home'}
               </button>
-              {settingsButton}
+              {!windowsDesktop && settingsButton}
             </div>
           )}
           <div className="title-row">
-            {currentList === 'Home' ? <BrandHeading tabIndex={-1} /> : <h1 tabIndex={-1}>{listTitle(currentList)}</h1>}
+            {currentList === 'Home' && !windowsDesktop ? <BrandHeading tabIndex={-1} /> : <h1 tabIndex={-1}>{subset === 'overdue' ? 'Overdue next actions' : subset === 'follow-ups' ? 'Follow-ups today' : currentList === 'Home' ? 'Home' : listTitle(currentList)}</h1>}
             {!syncPanel && <span className="preview-label">Test collection</span>}
-            <button type="button" className="text-button search-trigger" onClick={() => navigate({ kind: 'search', from: list(currentList) })}>
+            <button type="button" className="text-button search-trigger" onClick={() => navigate({ kind: 'search', from: windowsDesktop && page.kind === 'list' ? page : list(currentList) })}>
               <Search aria-hidden size={18} /> Search
             </button>
-            {currentList === 'Home' && settingsButton}
+            {windowsDesktop && <button type="button" className="primary desktop-new-item" onClick={() => navigate({
+              kind: 'editor', from: currentList, destination: captureStart(currentList), chooseDestination: true,
+              returnTo: page.kind === 'list' ? page : undefined,
+            })}>
+              New Item
+            </button>}
+            {currentList === 'Home' && !windowsDesktop && settingsButton}
           </div>
         </header>
       )}
@@ -1213,12 +1467,25 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         onCancel={() => setReviewChoice(undefined)}
         onSelect={(fresh) => void launchReview(reviewChoice.back, undefined, reviewChoice, fresh)} />}
       {page.kind === 'settings' && <header className="page-header">
-        <button type="button" className="text-button" data-android-back onClick={() => navigate(list(page.from))}><ArrowLeft aria-hidden size={18} /> Back</button>
-        <h1 id="settings-heading" tabIndex={-1}>Settings</h1>
+        <button type="button" className="text-button" data-android-back onClick={() => closeSettings(page)}><ArrowLeft aria-hidden size={18} /> Back</button>
+        <h1 id="settings-heading" tabIndex={-1}>{page.section ?? 'Settings'}</h1>
       </header>}
       {syncPanel?.(journal, receive, currentList === 'Home' ? 'home' : currentList ? 'list' :
-        page.kind === 'views' ? 'views' : page.kind === 'settings' ? 'settings' : null)}
-      {page.kind === 'settings' && <>
+        page.kind === 'views' ? 'views' : page.kind === 'settings' && (!windowsDesktop || page.section === 'Storage') ? 'settings' : null)}
+      {page.kind === 'settings' && windowsDesktop && (page.section === 'Calendar' ? calendarSettings
+        : page.section === 'Contexts' ? <ContextSettings entries={contexts} onChange={saveContext} onAdd={(name) => saveContext(null, name)} />
+          : page.section === 'Appearance' ? <AppearanceSettings desktop />
+            : !page.section && <DesktopSettings folder={journal.webdav?.account.endpoint.split(/[\\/]/u).at(-1)}
+              calendars={calendarState?.sources.flatMap(({ account }) => account ? [account.provider === 'local' ? 'Local calendar' : 'CalDAV'] : []).join(' · ') || 'Not connected'}
+              contexts={contexts.filter(({ name }) => !isEnergyContext(name)).length}
+              schedule={weeklySettings.enabled ? weeklyReviewDays[weeklySettings.day] : 'Off'}
+              appearance={{ system: 'System', light: 'Light', dark: 'Dark', amoled: 'True black' }[readAppearance()]}
+              open={(section) => {
+                if (section === 'Help') { desktopHelpOrigin.current = page; navigate({ kind: 'help', from: page.from }); }
+                else if (section === 'Weekly Review') navigate({ kind: 'weeklyReview', from: page.from });
+                else navigate({ ...page, section });
+              }} />)}
+      {page.kind === 'settings' && !windowsDesktop && <>
         {calendarSettings}
         {checklists && <section className="settings-section">
           <button type="button" className="list-link" onClick={() => navigate({ kind: 'weeklyReview', from: page.from })}>
@@ -1226,7 +1493,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           </button>
         </section>}
         <ContextSettings entries={contexts} onChange={saveContext} onAdd={(name) => saveContext(null, name)} />
-        <AppearanceSettings />
+        <AppearanceSettings desktop={windowsDesktop} />
         {reminders && <ReminderSettings syncProblem={reminderError || calendarReminderError} />}
         <section className="settings-section">
           <button type="button" className="list-link" onClick={() => navigate({ kind: 'help', from: page.from })}>
@@ -1235,7 +1502,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         </section>
         <p className="settings-version">PlainDo {appVersion}</p>
       </>}
-      {page.kind === 'help' && <Help storage={storage} onBack={() => navigate({ kind: 'settings', from: page.from })} />}
+      {page.kind === 'help' && (windowsDesktop ? <DesktopHelp onBack={() => navigate(desktopHelpOrigin.current)} />
+        : <Help storage={storage} onBack={() => navigate({ kind: 'settings', from: page.from })} />)}
       {page.kind === 'weeklyReview' && checklists && <WeeklyReviewSettings initial={weeklySettings} footer={checklistsFooter}
         onBack={() => navigate({ kind: 'settings', from: page.from })}
         onSave={(settings) => saveWeeklyReview(settings, page.from)} />}
@@ -1248,33 +1516,26 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       {page.kind === 'checklists' && checklists && <ChecklistsScreen files={checklists} footer={checklistsFooter}
         backLabel={page.back ? 'Weekly Review' : 'Home'}
         onOpen={(path, notice) => navigate({ kind: 'checklist', path, notice, back: page })} onBack={() => navigate(page.back ?? list('Home'))} />}
-      {page.kind === 'checklist' && checklists && <ChecklistScreen key={page.session?.run ?? page.path} files={checklists} path={page.path} footer={checklistsFooter}
-        review={page.review} initialNotice={page.notice} backLabel={page.back.kind === 'checklists' ? 'Checklists' : 'Back'}
-        onBack={() => { if (!changingReview.current) navigate(page.back); }}
-        structured={structuredReview && {
-          session: structuredReview.session, busy: reviewBusy, finish: () => void finishReview(structuredReview),
-          openStep: (destination, step) => void openReviewStep(structuredReview, destination, step),
-          restorePosition: (screen) => {
-            const position = reviewPosition.current;
-            if (position?.run !== structuredReview.session.run) return;
-            const step = Array.from(screen.querySelectorAll<HTMLButtonElement>('[data-review-step]'))
-              .find((button) => button.dataset.reviewStep === position.step.text &&
-                Number(button.dataset.reviewOccurrence) === position.step.occurrence);
-            if (position.top !== undefined) content.current?.scrollTo(0, position.top);
-            step?.focus({ preventScroll: true });
-            step?.scrollIntoView({ block: 'nearest' });
-          },
-        }} />}
-      {page.kind === 'search' && <SearchScreen records={records} today={today} filters={searchFilters} onChange={setSearchFilters}
+      {!desktopReview && checklistBody}
+      {shownSearch && <SearchScreen records={records} today={today} filters={searchFilters} onChange={setSearchFilters}
         source={searchSource} onSource={setSearchSource}
-        onOpen={(item) => openResult(item, page)} onBack={() => navigate(page.from)}
-        onSaveView={() => navigate({ kind: 'views', editing: true, filters: searchFilters, origin: page })} />}
+        onOpen={(item) => openResult(item, shownSearch)} onBack={() => navigate(shownSearch.from)}
+        onSaveView={() => navigate({ kind: 'views', editing: true, filters: searchFilters, origin: shownSearch })} />}
       {page.kind === 'views' && !page.editing && activeView && (
         <button type="button" className="text-button search-trigger" onClick={() => navigate({ kind: 'search', from: { kind: 'views', id: page.id } })}>
           <Search aria-hidden size={18} /> Search
         </button>
       )}
-      {page.kind === 'views' && (page.editing ? (
+      {page.kind === 'views' && windowsDesktop && page.editing && <DesktopViewEditor key={page.id ?? 'new'} view={activeView}
+        savedIcon={activeView && desktopViewIcons[activeView.id]} filters={page.filters} views={views}
+        contexts={savedContexts.filter((name) => !isEnergyContext(name))}
+        close={() => navigate(page.origin ?? { kind: 'views', id: activeView?.id })}
+        save={async (view, icon) => {
+          if (attachments) setDesktopViewIcons(await writeDesktopViewIcon(attachments, view.id, icon));
+          return saveViews(views.some((entry) => entry.id === view.id) ? views.map((entry) => entry.id === view.id ? view : entry) : [...views, view],
+            { kind: 'views' });
+        }} remove={() => { void saveViews(views.filter(({ id }) => id !== activeView?.id), { kind: 'views' }); }} />}
+      {page.kind === 'views' && !(windowsDesktop && page.editing) && (page.editing ? (
         <ViewEditor key={page.id ?? 'new'} view={activeView} initialFilters={page.filters} records={records} today={today}
           onCancel={() => navigate(page.origin ?? { kind: 'views', id: activeView?.id })}
           onSave={(view) => void saveViews(activeView ? views.map((entry) => entry.id === view.id ? view : entry) : [...views, view],
@@ -1284,11 +1545,31 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         <SavedViewScreen view={activeView} records={records} today={today} onOpen={(item) => openResult(item, page)}
           onBack={() => navigate({ kind: 'views' })} onEdit={() => navigate({ ...page, editing: true })} />
       ) : (
-        <MyViews views={views} records={records} today={today} onOpen={(view) => navigate({ kind: 'views', id: view.id })}
+        <MyViews views={views} records={records} today={today} iconFor={windowsDesktop ? (id) => desktopViewIcon(desktopViewIcons[id]) : undefined} onOpen={(view) => navigate({ kind: 'views', id: view.id })}
           onNew={() => navigate({ kind: 'views', editing: true })} onReorder={(next) => void saveViews(next)}
           onDelete={(view) => saveViews(views.filter(({ id }) => id !== view.id))}
-          onBack={() => navigate(list('Home'))} onSearch={() => navigate({ kind: 'search', from: page })} />
+          onBack={() => navigate(windowsDesktop ? viewsOrigin.current : list('Home'))} onSearch={() => navigate({ kind: 'search', from: page })} />
       ))}
+      {desktopContext && <section className="query-screen">
+        <button type="button" className="text-button" onClick={() => navigate(list('Home'))}>
+          <ArrowLeft aria-hidden size={18} /> Home
+        </button>
+        <div className="title-row">
+          <h1 tabIndex={-1}>@{desktopContext.name}</h1>
+          <button type="button" className="text-button search-trigger" onClick={() => navigate({ kind: 'search', from: desktopContext })}>
+            <Search aria-hidden size={18} /> Search
+          </button>
+          <button type="button" className="primary desktop-new-item" onClick={() => navigate({
+            kind: 'editor', from: 'Next Actions', destination: 'todo.txt', initialContext: desktopContext.name, returnTo: desktopContext,
+          })}>New Item</button>
+        </div>
+        <DesktopFilters key={desktopContext.name} quick={false} filters={selectedContextFilters} matches={contextMatches.length}
+          onChange={(filters) => setContextFilters({ ...contextFilters, [desktopContext.name]: filters })}
+          onSave={() => navigate({ kind: 'views', editing: true, origin: desktopContext,
+            filters: { ...selectedContextFilters, sources: ['todo.txt'], availableOnly: true, context: desktopContext.name } })} />
+        <p className="view-result-count" role="status">{contextMatches.length} of {contextRows.length} {contextRows.length === 1 ? 'action' : 'actions'}</p>
+        {contextMatches.length > 0 && <ResultRows rows={contextMatches} onOpen={(item) => openResult(item, desktopContext)} showSource={false} />}
+      </section>}
       {page.kind === 'closedRecord' && <section className="query-screen">
         <button type="button" className="text-button" onClick={() => navigate(page.from)}><ArrowLeft aria-hidden size={18} /> Back</button>
         <h1 tabIndex={-1}>{page.source.record.description}</h1>
@@ -1321,16 +1602,16 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       {page.kind === 'share' && <SharedCapture key={page.draft.id} draft={page.draft}
         onBack={() => navigate(list(page.from))} onDiscard={() => discardShared(page)}
         onSave={(description, links, destination) => saveShared(page, description, links, destination)} />}
-      {page.kind === 'calendarShortcut' && (calendarState
-        ? <CalendarHome reviewRange={page.range} shortcutClose={() => navigate(page.back ?? list('Home'))} />
+      {shownCalendar && (calendarState
+        ? <CalendarHome reviewRange={shownCalendar.range} connectOnOpen={shownCalendar.connectOnOpen} shortcutClose={() => navigate(shownCalendar.back ?? list('Home'))} />
         : <section className="query-screen">
-          <button type="button" className="text-button" onClick={() => navigate(page.back ?? list('Home'))}>
-            <ArrowLeft aria-hidden size={18} /> {page.back ? 'Weekly Review' : 'Home'}
+          <button type="button" className="text-button" onClick={() => navigate(shownCalendar.back ?? list('Home'))}>
+            <ArrowLeft aria-hidden size={18} /> {shownCalendar.back ? 'Weekly Review' : 'Home'}
           </button>
           <h1>Calendar</h1>
           <p>Calendar is unavailable in the test collection.</p>
         </section>)}
-      {page.kind === 'chooseMove' && (
+      {page.kind === 'chooseMove' && !windowsDesktop && (
         <div>
           <button type="button" className="text-button" data-android-back onClick={() => navigate(browse(page.from, page.fromProject))}><ArrowLeft aria-hidden size={18} /> Cancel</button>
           <h1 id="move-destination-heading" tabIndex={-1}>Move to</h1>
@@ -1356,19 +1637,35 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
             onDone={() => { setMoveConnect(undefined); navigate({ ...page, kind: 'moveToCalendar' }); }} />}
         </div>
       )}
-      {page.kind === 'moveToCalendar' && calendarState?.account && (
-        <EventEditor account={calendarState.account} date={today}
-          initialDraft={{ ...eventDraftForRecord(page.item, today, calendarState.account.defaultCalendar ?? ''),
-            title: page.draft ?? page.item.record.description }}
-          onCancel={() => navigate({ ...page, kind: 'chooseMove' })}
+      {page.kind === 'chooseMove' && windowsDesktop && <DesktopMove<EditableFile | 'calendar'>
+        close={() => navigate(browse(page.from, page.fromProject))}
+        destinations={[
+          ...editableFiles.filter((file) => canMoveRecordTo(page.item.file, file) && file !== page.item.file)
+            .map((file) => ({ value: file, label: listTitle(file) })),
+          ...(page.item.file !== 'projects.txt' && journal.webdav && calendarState ? [{ value: 'calendar' as const, label: 'Calendar' }] : []),
+        ]}
+        choose={(destination) => {
+          if (destination !== 'calendar') navigate({ ...page, kind: 'editor', destination,
+            focusField: destination === 'ticklers.txt' && !page.item.record.metadata.some(({ key }) => key === 't') ? 't' : undefined });
+          else openCalendarTransfer(page, document.querySelector<HTMLButtonElement>('.desktop-move-form button[type=submit]'));
+        }}>
+        {moveConnect && <CalendarConnection needsWritable trigger={moveConnect} onClose={() => setMoveConnect(undefined)}
+          onDone={() => { setMoveConnect(undefined); navigate({ ...page, kind: 'moveToCalendar' }); }} />}
+      </DesktopMove>}
+      {page.kind === 'moveToCalendar' && calendarState?.account && (() => {
+        const cancel = () => navigate(windowsDesktop ? browse(page.from, page.fromProject) : { ...page, kind: 'chooseMove' });
+        const eventEditor = <EventEditor account={calendarState.account} date={page.date ?? today}
+          initialDraft={calendarMoveDraft(page)}
+          onCancel={cancel} fieldLoss={windowsDesktop ? calendarFieldLoss(page.item) : undefined}
           onSave={() => navigate(list('Home'))} saveEvent={calendarState.sync.save}
           transfer={async (id, draft: EventDraft) => {
             const account = calendarState.sourceFor(draft.calendar)?.account;
             if (!account) throw new Error('Reconnect the calendar account before moving the record.');
-            await saveTransfer((current) => beginMoveToCalendar(current, account, page.item, id, draft));
+            await saveTransfer((current) => beginMoveToCalendar(current, account, page.item, id, draft, windowsDesktop || undefined));
           }}
-        />
-      )}
+        />;
+        return windowsDesktop ? <DesktopCalendarMove close={cancel}>{eventEditor}</DesktopCalendarMove> : eventEditor;
+      })()}
       {page.kind === 'chooseCalendarList' && <section>
         <button type="button" className="text-button" onClick={() => navigate(page.returnTo ?? list('Home'))}><ArrowLeft aria-hidden size={18} /> Cancel</button>
         <h1>Move to list</h1>
@@ -1381,27 +1678,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           </li>)}
         </ul>
       </section>}
-      {page.kind === 'editor' && (
-        <RecordEditor
-          formId="record-editor"
-          destination={page.destination}
-          item={page.item}
-          draft={page.draft}
-          seedRaw={page.shared?.raw}
-          initialUploads={page.shared?.uploads}
-          calendarTransfer={!!page.calendarTransfer}
-          today={today}
-          records={records}
-          savedContexts={savedContexts}
-          initialProject={page.initialProject}
-          parent={page.parent}
-          subtasks={page.item ? actions.childrenOf.get(recordKey(page.item)) : undefined}
-          canGoBack={() => !saving.current}
-          onCancel={(description) => backFromEditor(page, description)}
-          onError={setError}
-          onSave={(raw, remove, links, staged, newProjects) => applyEditor(page, raw, remove, links, staged, newProjects)}
-        />
-      )}
+      {!desktopEditor && editorForm}
       {page.kind === 'project' && (
         <div className="groups project-detail">
           <header className="project-header">
@@ -1465,7 +1742,34 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           ))}
         </div>
       )}
-      {currentList === 'Home' && (
+      {currentList === 'Home' && windowsDesktop && <section className="desktop-overview" aria-label="Collection overview">
+        <button type="button" className="list-link" data-home-list="inbox.txt" onClick={() => openHomeList('inbox.txt')}>
+          <span className="list-name"><Inbox aria-hidden size="1.1em" />Inbox</span><span className="desktop-overview-status">{count('inbox.txt')} to process <ChevronRight aria-hidden size="1em" /></span>
+        </button>
+        <button type="button" className="list-link" data-home-list="Next Actions" onClick={() => openHomeList('Next Actions')}>
+          <span className="list-name"><Zap aria-hidden size="1.1em" />Next Actions</span><span className="desktop-overview-status">{count('Next Actions')} available <ChevronRight aria-hidden size="1em" /></span>
+        </button>
+        {homeOverdueCount > 0 && <button type="button" className="list-link desktop-overdue"
+          onClick={() => navigate({ ...list('Next Actions'), subset: 'overdue' })}>{homeOverdueCount} overdue <ChevronRight aria-hidden size="1em" /></button>}
+        {homeProjectCount > 0 && <button type="button" className="list-link" onClick={() => {
+          setUncoveredProjectsOnly(true);
+          navigate(list('projects.txt'));
+        }}><span className="list-name"><Folder aria-hidden size="1.1em" />Projects</span>
+          <span className="desktop-overview-status desktop-needs-step">{homeProjectCount} {homeProjectCount === 1 ? 'needs' : 'need'} a next step <ChevronRight aria-hidden size="1em" /></span></button>}
+        {homeFollowUpCount > 0 && <button type="button" className="list-link"
+          onClick={() => navigate({ ...list('waitingfor.txt'), subset: 'follow-ups' })}>
+          <span className="list-name"><Hourglass aria-hidden size="1.1em" />Waiting For</span>
+          <span className="desktop-overview-status">{homeFollowUpCount} {homeFollowUpCount === 1 ? 'follow-up' : 'follow-ups'} today <ChevronRight aria-hidden size="1em" /></span>
+        </button>}
+        {checklists && <button type="button" className="list-link desktop-review-link" disabled={reviewBusy} onClick={() => void launchReview(page)}>
+          <span className="list-name"><ClipboardCheck aria-hidden size="1.1em" />{reviewActive ? 'Continue Weekly Review' : 'Start Weekly Review'}</span>
+          <ChevronRight aria-hidden size="1em" />
+        </button>}
+        {views.filter(({ pinned }) => pinned).map((view) => <ViewLink key={view.id} view={view}
+          icon={desktopViewIcon(desktopViewIcons[view.id])} count={selectViewRows(records, view.filters, today).length}
+          onClick={() => navigate({ kind: 'views', id: view.id })} />)}
+      </section>}
+      {currentList === 'Home' && !windowsDesktop && (
         <>
           <nav className="tiles" aria-label="Primary lists">
             {primary.map(({ page, label, Icon }) => (
@@ -1477,7 +1781,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
               </button>
             ))}
           </nav>
-          {calendar}
+          {!windowsDesktop && calendar}
           <section aria-labelledby="my-views">
             <h2 id="my-views">My Views</h2>
             <ul className="records">
@@ -1514,8 +1818,21 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           </div>}
         </>
       )}
-      {currentList && currentList !== 'Home' && <>
-        <FilterPanel active={hasListFilters} resultCount={listResults.length} actions={<>
+      {currentList === 'reference.txt' && windowsDesktop && attachments && <div className="desktop-filter-tools" aria-label="Reference views">
+        <button type="button" className="desktop-filter-button" aria-pressed={!referenceFiles} onClick={() => setReferenceFiles(false)}>Records</button>
+        <button type="button" className="desktop-filter-button" aria-pressed={referenceFiles} onClick={() => setReferenceFiles(true)}>Files</button>
+      </div>}
+      {currentList === 'reference.txt' && windowsDesktop && referenceFiles && attachments && journal.webdav &&
+        <DesktopReference service={attachments} records={records} moveFile={(source, destination) => relocateDesktopFile({
+          source, destination, endpoint: journal.webdav!.account.endpoint, service: attachments, store, receive,
+        })} />}
+      {currentList && currentList !== 'Home' && !(windowsDesktop && currentList === 'reference.txt' && referenceFiles && attachments) && <>
+        {!subset && windowsDesktop && currentList === 'Next Actions' && <DesktopFilters quick filters={activeFilters}
+          contexts={savedContexts.filter((name) => !isEnergyContext(name))} matches={listResults.length}
+          onChange={(filters) => updateListOptions(currentList, filters)}
+          onSave={() => navigate({ kind: 'views', editing: true, origin: list(currentList),
+            filters: { ...activeFilters, sources: ['todo.txt'], availableOnly: true } })} />}
+        {!subset && !windowsDesktop && <FilterPanel active={hasListFilters} resultCount={listResults.length} actions={<>
           <button type="button" className="text-button" onClick={() => updateListOptions(currentList, { sort: activeFilters.sort })}>Clear filters</button>
           <button type="button" className="text-button" onClick={() => navigate({ kind: 'views', editing: true, origin: list(currentList),
             filters: { ...activeFilters, sources: [currentList === 'Next Actions' ? 'todo.txt' : currentList],
@@ -1524,8 +1841,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           <FilterFields records={listRows} filters={activeFilters}
             energy={currentList === 'Next Actions' || currentList === 'todo.txt'} archive={currentList === 'done.txt'}
             onChange={(next) => updateListOptions(currentList, next)} />
-        </FilterPanel>
-        {currentList === 'Next Actions' && listRows.length > 0 && <QuickFilters records={listRows} filters={activeFilters}
+        </FilterPanel>}
+        {!windowsDesktop && !subset && currentList === 'Next Actions' && listRows.length > 0 && <QuickFilters records={listRows} filters={activeFilters}
           shown={listResults.length} onChange={(next) => updateListOptions(currentList, next)} />}
         {isProjectsList && (
           <div className="quick-filters">
@@ -1596,9 +1913,11 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         </section>
       )}
       </div>
-      {(page.kind === 'checklists' || page.kind === 'checklist' || page.kind === 'weeklyReview') && checklists &&
+      {currentList === 'inbox.txt' && windowsDesktop && isTauri() && attachments &&
+        <div className="desktop-import-row"><DesktopImport onImport={importDesktopFiles} /></div>}
+      {(page.kind === 'checklists' || (page.kind === 'checklist' && !desktopReview) || page.kind === 'weeklyReview') && checklists &&
         <footer className="page-footer capture-dock" ref={setChecklistsFooter} />}
-      {(currentList || page.kind === 'editor' || page.kind === 'capture' || page.kind === 'views' && page.editing || page.kind === 'project' && undoNotice) && (
+      {(currentList && (!windowsDesktop || undoNotice) || page.kind === 'editor' && !desktopEditor || page.kind === 'capture' || !windowsDesktop && page.kind === 'views' && page.editing || page.kind === 'project' && undoNotice) && (
         <footer className={`page-footer${currentList ? ' capture-dock' : ''}`}>
           {undoNotice && (currentList || page.kind === 'project') && (
             <div className="notice undo-notice" onFocus={() => holdUndo(true)} onBlur={() => holdUndo(false)}
@@ -1607,21 +1926,105 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
               <button type="button" onClick={() => { setUndoHeld(false); void undo(); }}>Undo</button>
             </div>
           )}
-          {currentList && <button type="button" className="primary capture-button" onClick={() => navigate({ kind: 'capture', from: currentList })}>
+          {currentList && !windowsDesktop && <button type="button" className="primary capture-button" onClick={() => navigate({ kind: 'capture', from: currentList })}>
             <Plus aria-hidden size={18} /> New Item
           </button>}
-          {page.kind === 'editor' && error && <p className="error editor-save-error" role="alert">{error}</p>}
-          {page.kind === 'editor' && <button type="submit" form="record-editor" className="primary capture-button editor-save">
+          {page.kind === 'editor' && !desktopEditor && error && <p className="error editor-save-error" role="alert">{error}</p>}
+          {page.kind === 'editor' && !desktopEditor && <button type="submit" form="record-editor" className="primary capture-button editor-save">
             {page.calendarTransfer ? 'Confirm move to list' : page.item && page.item.file !== page.destination ? 'Move' : 'Save'}
           </button>}
           {page.kind === 'capture' && <button type="submit" form="capture-form" className="primary capture-button editor-save">
             {(captureDestination ?? captureStart(page.from)) === 'inbox.txt' ? 'Save to Inbox' : 'Continue'}
           </button>}
-          {page.kind === 'views' && page.editing &&
+          {!windowsDesktop && page.kind === 'views' && page.editing &&
             <button type="submit" form="view-editor" className="primary capture-button editor-save">Save view</button>}
         </footer>
       )}
     </main>
+  );
+
+  return (
+    <CalendarTransferContext.Provider value={journal.webdav ? {
+      transfers,
+      moveToList: (event) => {
+        const searchOrigin = page.kind === 'search' ? page : undefined;
+        if (windowsDesktop) navigate({ kind: 'editor', from: 'Home', destination: 'inbox.txt', draft: listDraftForEvent(event),
+          returnTo: shownCalendar ?? searchOrigin, calendarTransfer: { event, id: crypto.randomUUID() } });
+        else navigate({ kind: 'chooseCalendarList', event, returnTo: searchOrigin });
+      },
+    } : null}>
+    {reminders && <CalendarNotifications today={today} onError={setCalendarReminderError} />}
+    <AttachmentsContext.Provider value={attachments ? {
+      service: attachments, uploads: journal.uploads ?? [], occupied: () => occupiedAttachmentPaths(journal),
+      isServerRecord: (row) => !!journal.webdav && parseDocument(journal.webdav.files[row.file].text).lines.some(({ raw }) => raw === row.raw),
+      relink, redirect: changeUploadDestination,
+    } : null}>
+    <ChecklistsContext.Provider value={checklists ? { files: checklists, open: (path, row) => {
+      const review = row && weeklyReview(row);
+      if (row && review?.path === samplePath && path === samplePath && review.date <= localDate()) {
+        void launchReview(page, row);
+        return;
+      }
+      navigate({ kind: 'checklist', path, back: page, review: review?.path === path && review.date <= localDate() ? review : undefined });
+    } } : null}>
+    <ActiveProjectsContext.Provider value={activeProjects}>
+    <PendingTransfersContext.Provider value={transferRows}>
+    {windowsDesktop ? <DesktopFrame
+      lists={[
+        { label: 'Home', icon: House, current: currentList === 'Home', open: () => navigate(list('Home')) },
+        ...(['inbox.txt', 'Next Actions', 'projects.txt'] as const).map((destination) => ({ label: listTitle(destination),
+          icon: destination === 'Next Actions' ? Zap : listIcons[destination],
+          current: currentList === destination, open: () => openHomeList(destination), move: moveDestination(destination) })),
+        { label: 'Calendars', icon: CalendarDays, current: !!shownCalendar, open: () => {
+          if (page.kind !== 'calendarShortcut') navigate({ kind: 'calendarShortcut', back: page });
+        } },
+      ]}
+      listGroup={[
+        ...(['todo.txt', 'waitingfor.txt', 'somedaymaybe.txt', 'ticklers.txt', 'reference.txt', 'horizons.txt', 'done.txt'] as const).map((destination) => ({
+          label: listTitle(destination), icon: listIcons[destination], current: currentList === destination, open: () => openHomeList(destination), move: moveDestination(destination),
+        })),
+        ...(checklists ? [{ label: 'Checklists', icon: ClipboardCheck,
+          current: page.kind === 'checklists', open: () => navigate({ kind: 'checklists' }) }] : []),
+      ]}
+      contexts={contexts.filter(({ name }) => !isEnergyContext(name)).map(({ name }) => ({ label: `@${name}`,
+        current: desktopContext?.name === name,
+        count: actions.next.filter(({ record }) => record.contexts.includes(name)).length,
+        open: () => navigate({ kind: 'context', name }),
+      }))}
+      settings={{ label: 'Settings', icon: Settings, current: page.kind === 'settings', open: () => {
+        if (page.kind === 'settings') return;
+        desktopSettingsOrigin.current = page;
+        navigate({ kind: 'settings', from: currentList ?? 'Home' });
+      } }}
+      help={{ label: 'Help', icon: CircleHelp, current: page.kind === 'help', open: () => {
+        if (page.kind === 'help') return;
+        desktopHelpOrigin.current = page;
+        navigate({ kind: 'help', from: currentList ?? 'Home' });
+      } }}
+      views={{ active: page.kind === 'views', toggle: () => {
+        if (page.kind === 'views') navigate(viewsOrigin.current);
+        else {
+          viewsOrigin.current = page;
+          navigate({ kind: 'views' });
+        }
+      } }}
+      calendar={{ open: calendarPaneOpen && !shownCalendar, mainOpen: !!shownCalendar,
+        toggle: () => setCalendarPaneOpen((open) => !open), openInMain: () => navigate({ kind: 'calendarShortcut', back: page }),
+        body: <DesktopToday onDrop={canMoveToCalendar ? dropOnCalendar : undefined} onOpenDay={(date, connectOnOpen) => {
+          if (page.kind !== 'calendarShortcut') navigate({ kind: 'calendarShortcut', back: page, connectOnOpen, range: { mode: 'day', date } });
+        }} /> }}
+      review={desktopReview && <>{checklistBody}<footer className="desktop-review-actions" ref={setReviewFooter} /></>}
+      editor={desktopEditor && <>
+        <div className="desktop-editor-content">{editorForm}</div>
+        <footer className="desktop-editor-actions">
+          {error && <p className="error editor-save-error" role="alert">{error}</p>}
+          <button type="submit" form="record-editor" className="primary">
+            {page.calendarTransfer ? 'Confirm move to list' : page.item && page.item.file !== page.destination ? 'Move' : 'Save'}
+          </button>
+        </footer>
+      </>}>
+      {workspace}
+    </DesktopFrame> : workspace}
     </PendingTransfersContext.Provider>
     </ActiveProjectsContext.Provider>
     </ChecklistsContext.Provider>
@@ -1916,6 +2319,8 @@ function RecordRow({ row, today, edit, move, addSubtask, lifecycle, compact = fa
         <div className="record-summary">
           {row.file === 'done.txt' ? summary : (
             <button type="button" className="record-open" onClick={() => edit(row)}
+              draggable={windowsDesktop && !opensReview && row.record.status === 'open' || undefined}
+              data-desktop-record={windowsDesktop && !opensReview ? recordKey(row) : undefined}
               aria-label={`${isProject ? 'Open project' : opensReview ? 'Open' : 'Edit'} ${title}`}
               aria-describedby={details.length ? detailsId : undefined}>
               <span className="record-open-copy">{summary}</span>

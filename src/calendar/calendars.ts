@@ -22,7 +22,7 @@ export type CalendarSettings = {
 export type CalendarAccount = CalendarSettings & {
   /** Identifies a saved CalDAV account; a combined account has none. */
   id?: string;
-  provider?: 'android';
+  provider?: 'android' | 'local';
   /** Changes when Android calendars are disconnected and connected again. */
   connectionId?: string;
   endpoint: string; username: string; revision: string;
@@ -50,6 +50,7 @@ export function calendarColorsInUse(accounts: readonly CalendarAccount[]) {
 /** A short name that tells accounts apart: the user name when it is an address, otherwise user name and server. */
 export function calendarAccountLabel(account: CalendarAccount) {
   if (account.provider === 'android') return 'Android calendars';
+  if (account.provider === 'local') return 'Local calendar';
   let host = account.endpoint;
   try { host = new URL(account.endpoint).host; } catch { /* keep the endpoint */ }
   if (account.username.includes('@')) return account.username;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import { invoke } from '@tauri-apps/api/core';
 import { androidEventTransport } from './androidCalendar.ts';
+import { localEventTransport } from './localCalendar.ts';
 import { calendarColorsInUse, mergeDiscoveredCalendars, updateCalendarSettings } from '../calendar/calendars.ts';
 import type { CalendarAccount, CalendarCollection, CalendarSettings } from '../calendar/calendars.ts';
 import { discoverCalendars } from '../sync/caldav/discovery.ts';
@@ -91,4 +92,5 @@ export const saveCalendarSelection = (current: CalendarAccount, settings: Calend
 export const disconnectCalendars = (current: CalendarAccount) => native({ action: 'disconnect', ...saved(current) });
 export const calendarEventTransport = (current: CalendarAccount): EventTransport =>
   current.provider === 'android' ? androidEventTransport(current)
-    : (request) => native({ ...request, action: 'event-request', ...saved(current) });
+    : current.provider === 'local' ? localEventTransport
+      : (request) => native({ ...request, action: 'event-request', ...saved(current) });

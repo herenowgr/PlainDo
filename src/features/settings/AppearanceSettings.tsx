@@ -4,7 +4,7 @@ import { Select } from '../../design/Select.tsx';
 import { readAppearance, setAppearance, watchAppearance } from '../../design/appearance.ts';
 import type { Appearance } from '../../design/appearance.ts';
 
-export function AppearanceSettings() {
+export function AppearanceSettings({ desktop = false }: { desktop?: boolean }) {
   const [theme, setTheme] = useState(readAppearance);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState('');
@@ -21,7 +21,7 @@ export function AppearanceSettings() {
         <option value="system">System</option>
         <option value="light">Light</option>
         <option value="dark">Dark</option>
-        <option value="amoled">AMOLED Black</option>
+        <option value="amoled">{desktop ? 'True black' : 'AMOLED Black'}</option>
       </Select>
     </label>
     {problem && <><p className="error" role="alert">{problem}</p>

@@ -348,7 +348,7 @@ export function ChecklistsScreen({ files, footer, onOpen, onBack, backLabel = 'H
   </section>;
 }
 
-export function ChecklistScreen({ files, path, footer, backLabel, onBack, review, structured, initialNotice = '' }: {
+export function ChecklistScreen({ files, path, footer, backLabel, onBack, review, structured, initialNotice = '', desktopPanel }: {
   files: ChecklistFiles;
   path: string;
   footer: HTMLElement | null;
@@ -363,6 +363,7 @@ export function ChecklistScreen({ files, path, footer, backLabel, onBack, review
     restorePosition: (screen: HTMLElement) => void;
   };
   initialNotice?: string;
+  desktopPanel?: boolean;
 }) {
   const [checklist, setChecklist] = useState<ChecklistText | null>();
   const [error, setError] = useState('');
@@ -425,12 +426,15 @@ export function ChecklistScreen({ files, path, footer, backLabel, onBack, review
   const groups = structured && weeklyReviewGroupLabels(items);
   const done = items.filter(({ checked }) => checked).length;
   return <section ref={screen} className="checklist-screen" aria-labelledby="checklist-heading" aria-busy={busy || structured?.busy}>
-    <header className="page-header">
+    {desktopPanel ? <header className="desktop-review-heading">
+      <h2 id="checklist-heading" ref={heading} tabIndex={-1}>Weekly Review</h2>
+      <button type="button" className="text-button" disabled={structured?.busy} onClick={onBack}>Close</button>
+    </header> : <header className="page-header">
       <div className="title-row">
         <button type="button" className="text-button" data-android-back disabled={structured?.busy} onClick={onBack}><ArrowLeft aria-hidden size={18} /> {backLabel}</button>
       </div>
       <h1 id="checklist-heading" ref={heading} tabIndex={-1}>{structured ? 'Weekly Review' : checklistName(path)}</h1>
-    </header>
+    </header>}
     {error && <div><p className="error" role="alert">{error}</p>
       <button type="button" className="text-button" onClick={() => setAttempt((value) => value + 1)}>Retry</button></div>}
     {checklist === undefined && !error && <p role="status">Opening checklist…</p>}
@@ -449,7 +453,7 @@ export function ChecklistScreen({ files, path, footer, backLabel, onBack, review
       }} />}
     {checklist && <>
       <div className="checklist-summary">
-        <p role="status">{items.length ? `${done} of ${items.length} checked` : 'This checklist has no items yet.'}</p>
+        <p role="status">{items.length ? `${done} of ${items.length} ${desktopPanel && structured ? 'steps' : 'checked'}` : 'This checklist has no items yet.'}</p>
         <div className="record-controls">
           {!structured && done > 0 && <button type="button" className="text-button" disabled={busy}
             onClick={() => void change(uncheckAll(checklist.text), (current) => uncheckEverything(files, current))}>Uncheck all</button>}

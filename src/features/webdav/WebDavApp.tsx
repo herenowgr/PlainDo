@@ -12,7 +12,7 @@ import type { AttachmentService } from '../../platform/webdav.ts';
 import { ensureWeeklyReviewTemplate } from '../../application/checklists.ts';
 import { copyCollection, copyOf, destinationPlan, queueCopiedSettings } from '../../application/storageSwitch.ts';
 import type { CollectionCopy, StorageProvider } from '../../application/storageSwitch.ts';
-import { folderName, folderTransport, forgetFolder, pickFolder, savedFolder, saveFolder } from '../../platform/localFolder.ts';
+import { folderName, folderStamp, folderTransport, forgetFolder, pickFolder, savedFolder, saveFolder } from '../../platform/localFolder.ts';
 import { readStorageMode, writeStorageMode } from '../../platform/storageMode.ts';
 import { advanceJournal } from '../../repository/localJournal.ts';
 import type { JournalDocument, JournalStore } from '../../repository/localJournal.ts';
@@ -31,6 +31,8 @@ import type { DavAccount, DavTransport } from '../../sync/webdav/types.ts';
 import { CalendarHome } from '../calendar/CalendarHome.tsx';
 import { CalendarProvider, useCalendar } from '../calendar/CalendarContext.tsx';
 import { CollectionPreview } from '../inbox/PreviewApp.tsx';
+import { DesktopWelcome } from '../desktop/DesktopWelcome.tsx';
+import { windowsDesktop } from '../../platform/windows.ts';
 import { ConflictDialog } from './ConflictDialog.tsx';
 import { usePullToRefresh } from './usePullToRefresh.ts';
 import './webdav.css';
@@ -53,6 +55,10 @@ function message(error: unknown) {
 
 /** Opens the collection from the storage chosen on this device, and asks for the choice on first launch. */
 export function StorageApp() {
+  return windowsDesktop ? <CalendarProvider><WebDavApp provider="folder" /></CalendarProvider> : <MobileStorageApp />;
+}
+
+function MobileStorageApp() {
   const [state, setState] = useState<{ mode: StorageProvider | null; setup?: { provider: StorageProvider; source?: CollectionCopy } }>();
   const [problem, setProblem] = useState('');
 
@@ -180,7 +186,7 @@ export function WebDavApp({ provider = 'webdav', source, onLeave, onReady, onSwi
     : <ConnectionForm store={store} journal={switching ? null : journal} replace={switching} source={journal ? undefined : source}
       initialError={switching ? '' : problem} onCancel={cancel} onConnect={connected} onStored={stored} />;
 
-  return <CalendarProvider><CollectionPreview initial={journal} store={store} storage={provider} attachments={attachments} checklists={attachments}
+  const workspace = <CollectionPreview initial={journal} store={store} storage={provider} attachments={attachments} checklists={attachments}
     calendar={<CalendarHome />} calendarSettings={<CalendarHome settings />} syncPanel={(current, receive, surface) => (
     <SyncPanel provider={provider} journal={current} store={store} connected={!!account} surface={surface} receive={receive} attachments={attachments}
       initialError={problem}
@@ -188,7 +194,8 @@ export function WebDavApp({ provider = 'webdav', source, onLeave, onReady, onSwi
       switchCollection={() => { setJournal(current); setSwitching(true); }}
       switchStorage={onSwitch && (() => onSwitch(current))}
       disconnect={() => { setAccount(null); setProblem(''); }} />
-  )} /></CalendarProvider>;
+  )} />;
+  return windowsDesktop ? workspace : <CalendarProvider>{workspace}</CalendarProvider>;
 }
 
 /** Explains what choosing a destination does before anything is written. */
@@ -263,7 +270,7 @@ function FolderSetup({ store, journal, replace = false, source, initialError, on
       if (next !== journal) onStored(next);
       throw failure;
     }
-    if (next !== journal) {
+    if (next !== journal && !windowsDesktop) {
       // Checklists retries provisioning if the optional template could not be written during setup.
       await ensureWeeklyReviewTemplate(davAttachments(saved, true, true)).catch(() => undefined);
     }
@@ -301,18 +308,19 @@ function FolderSetup({ store, journal, replace = false, source, initialError, on
     } finally { setBusy(false); }
   }
 
-  return (
+  const setup = (
     <main className="shell">
-      <BrandHeading />
+      {!windowsDesktop && <BrandHeading />}
       <section className="editor" aria-labelledby="folder-setup">
-        <h1 id="folder-setup" ref={heading} tabIndex={-1}>{existing ? 'Allow access to your folder' : confirmation ? 'Set up this folder' : 'Choose a folder for your lists'}</h1>
+        <h1 id="folder-setup" ref={heading} tabIndex={-1}>{existing ? 'Allow access to your folder' : confirmation ? 'Set up this folder' : windowsDesktop ? 'Home' : 'Choose a folder for your lists'}</h1>
         {error && <p className="error" role="alert">{error}</p>}
         {confirmation ? <DestinationConfirmation name={folderName(confirmation.account)} plan={confirmation.plan}
           inspection={confirmation.inspection} busy={busy} confirm={() => void confirm()} back={() => { setError(''); setConfirmation(undefined); }} />
           : <>
             <p>{existing
               ? `PlainDo can no longer open ${folderName(existing)}. Choose the same folder again to keep using it.`
-              : 'PlainDo keeps the nine GTD.txt lists as plain text files in the folder you choose. Choose an empty folder to start, or a folder that already has your lists.'}</p>
+              : windowsDesktop ? 'Choose the folder that holds your GTD.txt lists.'
+                : 'PlainDo keeps the nine GTD.txt lists as plain text files in the folder you choose. Choose an empty folder to start, or a folder that already has your lists.'}</p>
             <button className="primary" type="button" disabled={busy} onClick={() => void choose()}>{busy ? 'Checking folder…' : 'Choose folder'}</button>
           </>}
         {onCancel && !confirmation && <button className="text-button" type="button" disabled={busy} onClick={onCancel}>
@@ -320,6 +328,10 @@ function FolderSetup({ store, journal, replace = false, source, initialError, on
       </section>
     </main>
   );
+  if (!windowsDesktop || journal || replace) return setup;
+  return <DesktopWelcome heading={heading} busy={busy} problem={error} onChoose={() => void choose()}
+    prompt={confirmation && <DestinationConfirmation name={folderName(confirmation.account)} plan={confirmation.plan}
+      inspection={confirmation.inspection} busy={busy} confirm={() => void confirm()} back={() => { setError(''); setConfirmation(undefined); }} />} />;
 }
 
 function ConnectionForm({ store, journal, replace = false, source, initialError, onCancel, onConnect, onStored }: {
@@ -661,10 +673,10 @@ function SyncPanel({ provider, journal, surface, connected, store, receive, conn
       }
     })().catch((failure) => {
       if (failure instanceof DavError && failure.status === 401) setNeedsCredentials(true);
-      // A folder answers 403 when Android no longer allows access to it.
       if (folder && failure instanceof DavError && failure.status === 403) {
-        setNeedsCredentials(true);
-        setProblem('PlainDo can no longer open the folder. Allow access to it again.');
+        if (!windowsDesktop) setNeedsCredentials(true);
+        setProblem(windowsDesktop ? 'The collection folder is unavailable. Reconnect it to keep saving changes.'
+          : 'PlainDo can no longer open the folder. Allow access to it again.');
         return;
       }
       setProblem(message(failure));
@@ -697,6 +709,29 @@ function SyncPanel({ provider, journal, surface, connected, store, receive, conn
       window.clearInterval(timer);
     };
   }, [connected]);
+
+  const folderPath = folder ? journal.webdav?.account.endpoint : undefined;
+  useEffect(() => {
+    if (!windowsDesktop || !connected || !folderPath) return;
+    let active = true;
+    let checking = false;
+    let previous: string | undefined;
+    const check = () => {
+      if (!active || checking || document.hidden) return;
+      checking = true;
+      void folderStamp(folderPath).catch(() => 'unavailable').then((current) => {
+        if (!active || current === previous) return;
+        if (previous !== undefined) {
+          if (running.current || reviewing.current) reconnectPending.current = true;
+          else run.current();
+        }
+        previous = current;
+      }).finally(() => { checking = false; });
+    };
+    check();
+    const timer = window.setInterval(check, 1_500);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [connected, folderPath]);
 
   useEffect(() => {
     if (reconnectPending.current && connected && !needsCredentials && !busy && !review &&
@@ -905,7 +940,8 @@ function SyncPanel({ provider, journal, surface, connected, store, receive, conn
     </section>}
     <section className={surface === 'settings' ? 'sync-panel settings-section' : 'sync-panel'} aria-label={folder ? 'Folder' : 'WebDAV sync'}
       hidden={surface !== 'settings' && (surface !== 'home' || !homeProblem)}>
-      {surface === 'settings' && <h2>{folder ? 'Folder' : 'WebDAV'}</h2>}
+      {surface === 'settings' && <h2>{folder ? windowsDesktop ? 'Storage' : 'Folder' : 'WebDAV'}</h2>}
+      {windowsDesktop && surface === 'settings' && account && <p className="sync-endpoint">{account.endpoint}</p>}
       <div className="sync-row">
         <span role="status">{status}{pending > 0 && ` · ${pending} pending`}</span>
         {connected && !needsCredentials
@@ -940,7 +976,7 @@ function SyncPanel({ provider, journal, surface, connected, store, receive, conn
       {surface === 'settings' && <details className="connection-details">
         <summary>{folder ? 'Folder details' : 'Connection details'}</summary>
         <div className="connection-info">
-          <p className="sync-endpoint">{folder ? folderName(account) : account.endpoint}</p>
+          {!windowsDesktop && <p className="sync-endpoint">{folder ? folderName(account) : account.endpoint}</p>}
           {account.username && <p>Username · {account.username}</p>}
           {lastSync && <p>{folder ? 'Last refreshed' : 'Last sync'} <time dateTime={lastSync}>{new Date(lastSync).toLocaleString()}</time></p>}
           {connected && <div className="connection-actions">

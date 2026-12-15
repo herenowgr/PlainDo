@@ -7,6 +7,7 @@ const nativeDevHost = env.TAURI_DEV_HOST;
 
 export default defineConfig({
   plugins: [react()],
+  envPrefix: ['VITE_', 'TAURI_ENV_PLATFORM'],
   clearScreen: false,
   server: {
     host: nativeDevHost || '127.0.0.1',

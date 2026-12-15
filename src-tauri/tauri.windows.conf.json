@@ -1,0 +1,17 @@
+{
+  "identifier": "eu.plaindo.desktop",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "PlainDo",
+        "width": 1180,
+        "height": 800,
+        "minWidth": 520,
+        "minHeight": 420,
+        "resizable": true,
+        "fullscreen": false
+      }
+    ]
+  }
+}

@@ -4,6 +4,13 @@ use serde_json::Value;
 use std::sync::Arc;
 use tauri::{Manager, State};
 
+#[cfg(windows)]
+mod windows_caldav;
+#[cfg(windows)]
+mod windows_capture;
+#[cfg(windows)]
+mod windows_folder;
+
 struct NativeJournal {
     preview: Arc<Journal>,
     webdav: Arc<Journal>,
@@ -12,6 +19,7 @@ struct NativeJournal {
     caldav: Arc<Journal>,
     appearance: Arc<Journal>,
     review_positions: Arc<Journal>,
+    local_calendar: Arc<Journal>,
 }
 
 #[cfg(target_os = "android")]
@@ -36,6 +44,7 @@ impl NativeJournal {
             "caldav" => Ok(Arc::clone(&self.caldav)),
             "appearance" => Ok(Arc::clone(&self.appearance)),
             "review-positions" => Ok(Arc::clone(&self.review_positions)),
+            "local-calendar" => Ok(Arc::clone(&self.local_calendar)),
             _ => Err("Invalid local collection scope.".into()),
         }
     }
@@ -145,10 +154,17 @@ async fn caldav_native(app: tauri::AppHandle, payload: Value) -> Result<Value, V
         .await
         .map_err(|error| serde_json::json!({ "message": error.to_string() }))?;
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            app.state::<windows_caldav::WindowsCalDav>().dispatch(&payload)
+                .map_err(|error| serde_json::json!({ "message": error }))
+        }).await.map_err(|error| serde_json::json!({ "message": error.to_string() }))?
+    }
+    #[cfg(not(any(windows, target_os = "android")))]
     {
         let _ = (app, payload);
-        Err(serde_json::json!({ "message": "CalDAV is available in the Android app." }))
+        Err(serde_json::json!({ "message": "CalDAV is unavailable on this platform." }))
     }
 }
 
@@ -237,6 +253,12 @@ pub fn run() {
     builder
         .setup(|app| {
             let private_data = app.path().app_local_data_dir()?;
+            #[cfg(windows)]
+            app.manage(windows_folder::WindowsFolder::new(&private_data));
+            #[cfg(windows)]
+            app.manage(windows_caldav::WindowsCalDav::new(&private_data).map_err(std::io::Error::other)?);
+            #[cfg(windows)]
+            app.manage(windows_capture::CaptureShortcut::default());
             app.manage(NativeJournal {
                 preview: Arc::new(Journal::new(private_data.join("preview-journal"))),
                 webdav: Arc::new(Journal::new(private_data.join("webdav-journal"))),
@@ -245,7 +267,10 @@ pub fn run() {
                 caldav: Arc::new(Journal::new(private_data.join("caldav-journal"))),
                 appearance: Arc::new(Journal::new(private_data.join("appearance-journal"))),
                 review_positions: Arc::new(Journal::new(private_data.join("review-positions-journal"))),
+                local_calendar: Arc::new(Journal::new(private_data.join("local-calendar-journal"))),
             });
+            #[cfg(windows)]
+            windows_capture::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -256,7 +281,13 @@ pub fn run() {
             webdav_native,
             caldav_native,
             android_calendar_native,
-            reminders_native
+            reminders_native,
+            #[cfg(windows)]
+            windows_folder::windows_folder_native,
+            #[cfg(windows)]
+            windows_capture::capture_shortcut_status,
+            #[cfg(windows)]
+            windows_capture::close_quick_capture
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");

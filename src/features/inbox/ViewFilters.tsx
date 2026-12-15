@@ -87,13 +87,14 @@ export function QuickFilters({ records, filters, shown, onChange }: {
   </div>;
 }
 
-export function FilterFields({ records, filters, onChange, sources = false, energy = false, archive = false }: {
+export function FilterFields({ records, filters, onChange, sources = false, energy = false, archive = false, contextPicker = true }: {
   records: readonly LocatedRecord[];
   filters: ViewFilters;
   onChange: (filters: ViewFilters) => void;
   sources?: boolean;
   energy?: boolean;
   archive?: boolean;
+  contextPicker?: boolean;
 }) {
   const choices = (field: 'contexts' | 'projects', current?: string) => {
     const values = records.flatMap(({ record }) => record[field]);
@@ -115,9 +116,9 @@ export function FilterFields({ records, filters, onChange, sources = false, ener
         <label><input type="checkbox" checked={filters.availableOnly ?? false}
           onChange={(event) => update({ availableOnly: event.currentTarget.checked || undefined })} />Available actions only</label>
       </fieldset>}
-      <Choice label="Contexts" value={filters.context} empty="Any context" onChange={(context) => update({ context })}>
+      {contextPicker && <Choice label="Contexts" value={filters.context} empty="Any context" onChange={(context) => update({ context })}>
         {choices('contexts', filters.context).map((tag) => <option key={tag} value={tag}>@{tag}</option>)}
-      </Choice>
+      </Choice>}
       {energy && <Choice label="Energy" value={filters.energy} empty="Any energy"
         onChange={(value) => update({ energy: value && isEnergyContext(value) ? value : undefined })}>
         {energyLevels.map(({ context, label }) => <option key={context} value={context}>{label}</option>)}

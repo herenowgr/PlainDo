@@ -4,6 +4,7 @@ import { Children, isValidElement, useId, useMemo, useRef, useState } from 'reac
 import type { KeyboardEvent, ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { foldSearchText } from '../core/rules/searchText.ts';
+import { windowsDesktop } from '../platform/windows.ts';
 import './select.css';
 
 type OptionProps = { value?: string | number; children: ReactNode; disabled?: boolean };
@@ -42,6 +43,13 @@ export function Select({ label, value, disabled, busy, searchable, deferSearchFo
     if (focused === -1) return;
     event.preventDefault();
     buttons[(focused + direction + buttons.length) % buttons.length]?.focus();
+  }
+
+  if (windowsDesktop && value !== undefined && !searchable && !checkedOptions) {
+    return <select className="desktop-native-select" aria-label={label} aria-busy={busy} value={value}
+      disabled={disabled || busy || !available.length} onChange={(event) => onChange(event.currentTarget.value)}>
+      {children}
+    </select>;
   }
 
   return <>

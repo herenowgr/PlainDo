@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { ArrowLeft, ArrowRight, Plus } from 'lucide-react';
 import { localDate } from '../../core/models/collection.ts';
-import { calendarOccurrences, calendarSearchEntries, collectCalendarFeed, localMidnight, offsetDays } from '../../calendar/events.ts';
+import { calendarOccurrences, calendarSearchEntries, localMidnight, offsetDays } from '../../calendar/events.ts';
 import type { CalendarOccurrence } from '../../calendar/events.ts';
 import { calendarDisplayColor, canWriteCalendar } from '../../calendar/calendars.ts';
 import type { CalendarAccount } from '../../calendar/calendars.ts';
 import type { CalendarCache } from '../../sync/caldav/offline.ts';
-import { useTransferCalendarResources } from './CalendarTransferContext.tsx';
+import { useCalendarFeed } from './useCalendarFeed.ts';
+import { createPortal } from 'react-dom';
+import { DesktopTimeline } from '../desktop/DesktopTimeline.tsx';
 import { CalendarConflicts, CalendarMoveStatus, CalendarSyncStatus } from './CalendarSyncPanel.tsx';
 import type { CalendarSync } from './useCalendarSync.ts';
 import { EventEditor, eventEditRestriction } from './EventEditor.tsx';
@@ -25,36 +27,6 @@ const weekdayLabels = new Intl.DateTimeFormat(undefined, { weekday: 'short', tim
 const labelDate = (date: string) => new Date(date + 'T00:00:00Z');
 const weekStart = (date: string) => offsetDays(date, -((localMidnight(date).getDay() + 6) % 7));
 const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
-
-function useCalendarFeed(account: CalendarAccount, cache: CalendarCache, from: string, to: string, enabled = true) {
-  const resources = useTransferCalendarResources(account, cache, enabled);
-  const visible = useMemo(() => new Set(account.calendars.filter(({ visible }) => visible).map(({ url }) => url)), [account.calendars]);
-  const input = useMemo(() => {
-    const selected = resources.filter(({ calendar }) => visible.has(calendar));
-    return enabled && selected.length ? { resources: selected, from, to, revision: account.revision, visible: JSON.stringify([...visible]) } : undefined;
-  }, [enabled, resources, visible, from, to, account.revision]);
-  const [completed, setCompleted] = useState<{ input: typeof input; events: CalendarOccurrence[]; invalid: boolean }>();
-  useEffect(() => {
-    if (!input) return;
-    const controller = new AbortController();
-    void collectCalendarFeed(input.resources, input.from, input.to, controller.signal).then((feed) => {
-      if (!feed || controller.signal.aborted) return;
-      feed.events.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
-      setCompleted({ input, ...feed });
-    });
-    return () => controller.abort();
-  }, [input]);
-  const current = completed?.input === input ? completed : undefined;
-  const previous = !current && input && completed?.input?.from === input.from && completed?.input?.to === input.to &&
-    completed.input.revision === input.revision && completed.input.visible === input.visible ? completed : undefined;
-  const retained = previous && input ? new Set(input.resources.map(({ url }) => url)) : undefined;
-  return {
-    events: current?.events ?? previous?.events.filter((event) => retained?.has(event.source.url)) ?? [],
-    invalid: current?.invalid ?? false,
-    preparing: !!input && !current,
-    missing: enabled && [...visible].some((url) => !cache.calendars.includes(url)),
-  };
-}
 
 const monthStart = (date: string) => `${date.slice(0, 7)}-01`;
 
@@ -79,11 +51,12 @@ export function TodayCalendarCount({ account, cache }: { account: CalendarAccoun
   return preparing ? null : <>{events.length} today</>;
 }
 
-export function CalendarEvents({ account, sync, onClose, trigger, searchResult, initialMode = 'month', initialDate }: {
+export function CalendarEvents({ account, sync, onClose, trigger, searchResult, initialMode = 'month', initialDate, inline = false }: {
   account: CalendarAccount; sync: CalendarSync; onClose: () => void; trigger: HTMLButtonElement | null;
   searchResult?: CalendarOccurrence;
   initialMode?: Mode;
   initialDate?: string;
+  inline?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -173,20 +146,13 @@ export function CalendarEvents({ account, sync, onClose, trigger, searchResult, 
     busy: !checked, error: checked?.error, retry: () => setVersionAttempt((attempt) => attempt + 1),
   } : undefined;
   const preview = event && !!eventEditRestriction(event, account.calendars.find(({ url }) => url === event.source.calendar));
-  const { marker, gesture } = usePullToRefresh(!editing && !sync.busy, mode, sync.sync, '.calendar-browse-workspace');
+  const { marker, gesture } = usePullToRefresh(!inline && !editing && !sync.busy, mode, sync.sync, '.calendar-browse-workspace');
 
   const workspace = editing ? 'calendar-edit-workspace' : `calendar-browse-workspace calendar-${mode}-workspace`;
-  return <dialog className={preview ? 'calendar-dialog calendar-event-preview' : `calendar-dialog calendar-workspace ${workspace}`}
-    ref={dialog} aria-labelledby={editing ? 'event-editor-title' : 'calendar-view-title'} onCancel={(event) => {
-    event.preventDefault();
-    if (!editing) { backToCalendarOrigin(); return; }
-    const action = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-android-back]')]
-      .find((button) => button.closest('dialog') === event.currentTarget);
-    action?.click();
-  }}>
-    {editing ? <EventEditor key={checked?.refreshed ? 'server-version' : 'cached-version'}
+  const editor = editing && (<EventEditor key={checked?.refreshed ? 'server-version' : 'cached-version'}
       account={account} event={event} date={date} onCancel={closeEditor} versionCheck={versionCheck}
-      backLabel={searchResult ? 'Back to search' : undefined} onSave={closeEditor} saveEvent={sync.save} /> : <>
+      backLabel={searchResult ? 'Back to search' : undefined} onSave={closeEditor} saveEvent={sync.save} />);
+  const browser = <>
       <span ref={marker} hidden />
       {gesture && <div className="pull-feedback" aria-hidden="true">
         {gesture === 'ready' ? 'Release to sync' : 'Pull to sync'}
@@ -198,12 +164,12 @@ export function CalendarEvents({ account, sync, onClose, trigger, searchResult, 
           <ArrowLeft aria-hidden size="1.125em" /> Back
         </button>
         <div className="title-row">
-          <h2 id="calendar-view-title" tabIndex={-1} ref={heading}>Calendar</h2>
-          <button type="button" className="text-button calendar-add" ref={addTrigger} aria-label="New event" onClick={() => {
+          <h2 id="calendar-view-title" tabIndex={-1} ref={heading}>{inline ? 'Calendars' : 'Calendar'}</h2>
+          <button type="button" className={inline ? 'primary calendar-add' : 'text-button calendar-add'} ref={addTrigger} aria-label="New event" onClick={() => {
             if (writable) setEditing({});
             else setAddSource(true);
           }}>
-            <Plus aria-hidden size={22} />
+            {inline ? 'New Event' : <Plus aria-hidden size={22} />}
           </button>
           {addSource && <CalendarConnection needsWritable trigger={addTrigger.current} onClose={() => setAddSource(false)}
             onDone={() => { setAddSource(false); setEditing({}); }} />}
@@ -235,9 +201,26 @@ export function CalendarEvents({ account, sync, onClose, trigger, searchResult, 
         onDate={openDay} onOpen={(event, day) => { setDate(day); setEditing({ event }); }} />}
       {mode === 'agenda' ? <Agenda from={date} today={today} events={events.filter((event) => event.date < agendaEnd && event.lastDate >= date)}
         loading={preparing} todayEmpty={currentDay && !preparing && !sync.busy && !missing && !invalid && !events.some((event) => shownOn(event, today))}
-        account={account} onOpen={(event) => setEditing({ event })} /> : mode === 'day' &&
-        <EventList loading={preparing} events={events.filter((event) => shownOn(event, date))} account={account} onOpen={(event) => setEditing({ event })} />}
-    </>}
+        account={account} onOpen={(event) => setEditing({ event })} /> : mode === 'day' && (inline
+        ? <DesktopTimeline events={events.filter((event) => shownOn(event, date))} account={account} date={date} preparing={preparing} open={(event) => setEditing({ event })} />
+        : <EventList loading={preparing} events={events.filter((event) => shownOn(event, date))} account={account} onOpen={(event) => setEditing({ event })} />)}
+  </>;
+  if (inline) {
+    const pane = document.getElementById('desktop-event-editor');
+    return <section className="desktop-calendar-view" aria-labelledby="calendar-view-title">
+      <div inert={!!editing || undefined}>{browser}</div>
+      {editing && (pane ? createPortal(editor, pane) : editor)}
+    </section>;
+  }
+  return <dialog className={preview ? 'calendar-dialog calendar-event-preview' : `calendar-dialog calendar-workspace ${workspace}`}
+    ref={dialog} aria-labelledby={editing ? 'event-editor-title' : 'calendar-view-title'} onCancel={(event) => {
+    event.preventDefault();
+    if (!editing) { backToCalendarOrigin(); return; }
+    const action = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-android-back]')]
+      .find((button) => button.closest('dialog') === event.currentTarget);
+    action?.click();
+  }}>
+    {editing ? editor : browser}
   </dialog>;
 }
 

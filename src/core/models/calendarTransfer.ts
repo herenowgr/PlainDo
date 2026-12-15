@@ -13,7 +13,7 @@ export type CalendarTransfer = {
   record: TransferRecord;
   event: TransferEvent;
 } & (
-  | { direction: 'to-calendar'; removal?: number }
+  | { direction: 'to-calendar'; removal?: number; omitTaskFields?: true }
   | { direction: 'to-list'; addition: number; sourceTag: string }
 );
 
@@ -23,7 +23,9 @@ export function isCalendarTransfer(value: unknown): value is CalendarTransfer {
     typeof item.account?.endpoint === 'string' && typeof item.account.username === 'string' &&
     collectionFiles.includes(item.record?.file) && typeof item.record.raw === 'string' &&
     typeof item.event?.calendar === 'string' && typeof item.event.url === 'string' && typeof item.event.data === 'string' &&
-    (item.direction === 'to-calendar' ? item.removal === undefined || Number.isSafeInteger(item.removal)
+    (item.direction === 'to-calendar'
+      ? (item.removal === undefined || Number.isSafeInteger(item.removal)) &&
+        (item.omitTaskFields === undefined || item.omitTaskFields === true)
       : item.direction === 'to-list' && Number.isSafeInteger(item.addition) && typeof item.sourceTag === 'string');
 }
 

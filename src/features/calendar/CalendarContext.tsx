@@ -5,6 +5,8 @@ import { calendarAccountLabel, combineCalendarAccounts, updateCalendarSettings }
 import type { CalendarAccount, CalendarCollection } from '../../calendar/calendars.ts';
 import { removeBrokenCalDavAccount, saveCalendarSelection, savedCalDavAccounts } from '../../platform/caldav.ts';
 import { loadAndroidCalendar, saveAndroidCalendar } from '../../platform/androidCalendar.ts';
+import { enableLocalCalendar, savedLocalCalendar, saveLocalCalendar } from '../../platform/localCalendar.ts';
+import { windowsDesktop } from '../../platform/windows.ts';
 import { emptyCalendarCache } from '../../sync/caldav/offline.ts';
 import { useCalendarSync } from './useCalendarSync.ts';
 import type { CalendarSync } from './useCalendarSync.ts';
@@ -34,6 +36,7 @@ type CalendarState = {
   sources: CalendarSource[];
   caldav: CalDavAccounts;
   setAndroid: (account: CalendarAccount | null) => void;
+  addLocal: () => Promise<void>;
   /** Every saved connection has loaded without an error. */
   loaded: boolean;
   sync: CalendarSync;
@@ -131,9 +134,9 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     setLoadError('');
-    void savedCalDavAccounts().then((saved) => {
+    void Promise.all([savedCalDavAccounts(), windowsDesktop ? savedLocalCalendar() : null]).then(([saved, local]) => {
       if (!active) return;
-      setAccounts(saved.accounts);
+      setAccounts(local ? [...saved.accounts, local] : saved.accounts);
       setBroken(saved.broken);
     })
       .catch((failure) => {
@@ -208,13 +211,18 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     const settings = defaultCalendar === undefined
       ? updateCalendarSettings(calendars, current.defaultCalendar, current.defaultSelectedAt)
       : updateCalendarSettings(calendars, defaultCalendar, Date.now());
-    source.setAccount(current.provider === 'android' ? saveAndroidCalendar(current, settings) : await saveCalendarSelection(current, settings));
+    source.setAccount(current.provider === 'android' ? saveAndroidCalendar(current, settings)
+      : current.provider === 'local' ? await saveLocalCalendar(settings) : await saveCalendarSelection(current, settings));
   }
 
   const state: CalendarState = {
     account, sources, sync, moves, sourceFor, saveCalendars, setAndroid: replaceAndroid,
+    async addLocal() {
+      const local = await enableLocalCalendar();
+      replace(local.id!, local);
+    },
     loaded: !loading && !loadError,
-    caldav: { accounts, broken, loadError, retry,
+    caldav: { accounts: accounts?.filter((entry) => entry.provider !== 'local'), broken, loadError, retry,
       reminders: { account: reminderAccount, cache: reminderCache,
         ready: accounts !== undefined && !loadError && caldavSources.every((source) => source.sync.ready) },
       async remove(id) {

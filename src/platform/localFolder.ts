@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import type { StagedAttachment } from '../core/models/attachments.ts';
 import type { DavAccount, DavResponse, DavTransport } from '../sync/webdav/types.ts';
 import { invokeStoragePlugin } from './nativeStorage.ts';
 
@@ -14,6 +15,11 @@ export const savedFolder = async () => account(await native<Partial<FolderAccoun
 /** Opens the system folder picker. Resolves to null when the user closes it. */
 export const pickFolder = async () => account(await native<Partial<FolderAccount>>({ action: 'folder_pick' }));
 export const saveFolder = async (endpoint: string) => account(await native<Partial<FolderAccount>>({ action: 'folder_save', url: endpoint }))!;
+export const preflightFolderWrite = (url: string, files: readonly string[]) => native<void>({ action: 'folder_preflight', url, files });
+export const finishDesktopFileMove = (url: string, move: { from: string; to: string; id: string }) =>
+  native<void>({ ...move, url, action: 'attachment_finish_move' });
+export const stageDesktopFile = (source: string) => native<{ file: StagedAttachment }>({ action: 'attachment_stage_path', source });
+export const folderStamp = (url: string) => native<string>({ action: 'folder_stamp', url });
 export const forgetFolder = () => native<void>({ action: 'folder_forget' });
 /** Reads and writes the collection folder with the same requests as WebDAV. */
 export const folderTransport = (candidate?: string, expected?: DavAccount): DavTransport =>
