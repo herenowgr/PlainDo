@@ -4,7 +4,7 @@ import test from 'node:test';
 import { emptyCalendarCache, flushCalendarChanges, queueCalendarEvent, refreshCalendarEventVersion, resolveCalendarConflict, syncCalendarCache, visibleCalendarEvents } from '../src/sync/caldav/offline.ts';
 import { withCalendarCache } from '../src/platform/calendarCacheStore.ts';
 import { emptyEventDraft, newCalendarEvent } from '../src/calendar/events.ts';
-import { calendarEventUrl, fetchCalendarEvents, matchesOpenXchangeWrite, sameCalendarData } from '../src/sync/caldav/events.ts';
+import { calendarEventUrl, calendarVersion, fetchCalendarChanges, fetchCalendarEvents, matchesOpenXchangeWrite, sameCalendarData } from '../src/sync/caldav/events.ts';
 
 const personal = 'https://test.invalid/personal/';
 const team = 'https://test.invalid/team/';
@@ -474,6 +474,75 @@ test('BF-40: skips the calendar download while the collection version is unchang
   await sync();
   assert.equal(downloads, 5);
   assert.ok((await f.store.read()).resources.some(({ data }) => data.includes('Second')));
+});
+
+test('CalDAV deltas page, multiget only changed events, and commit their token with data and deletions', async () => {
+  const f = fixture();
+  const profile = { calendars: account.calendars.slice(0, 1) };
+  const good = (id) => data(id, id).replace('END:VEVENT', 'DTSTART:20261214T100000Z\r\nEND:VEVENT');
+  const a = calendarEventUrl(personal, 'a');
+  const b = calendarEventUrl(personal, 'b');
+  const c = calendarEventUrl(personal, 'c');
+  const root = (body) => `<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">${body}</d:multistatus>`;
+  const row = (url, properties) => `<d:response><d:href>${url}</d:href><d:propstat><d:prop>${properties}</d:prop>` +
+    '<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>';
+  const status = (url, code) => `<d:response><d:href>${url}</d:href><d:status>HTTP/1.1 ${code} Status</d:status></d:response>`;
+  const event = (url, id) => row(url, `<d:getetag>"${id}"</d:getetag><c:calendar-data>${good(id)}</c:calendar-data>`);
+  const token = (id) => `<d:sync-token>urn:sync:${id}</d:sync-token>`;
+  const requests = [];
+  let server = 'initial';
+  let failMultiget = false;
+  const transport = async (request) => {
+    const body = request.body ?? '';
+    requests.push(body);
+    if (request.method === 'PROPFIND') return { status: 207, text: root(row(personal, token(server === 'initial' ? 1 : 4))) };
+    if (body.includes('calendar-query')) return { status: 207, text: root(server === 'initial'
+      ? event(a, 'a') + event(b, 'b') : event(a, 'reset') + event(c, 'c')) };
+    if (body.includes('sync-collection')) {
+      assert.equal(request.reportDepth, '0');
+      if (server === 'expired') return { status: 403 };
+      if (server === 'unsupported') return { status: 501 };
+      const current = body.match(/urn:sync:(\d)/u)[1];
+      const reply = server === 'initial' || current === '3' ? token(current) : current === '1'
+        ? row(a, '<d:getetag>"new"</d:getetag>') + status(personal, 507) + token(2)
+        : status(b, 404) + row(c, '<d:getetag>"c"</d:getetag>') + token(3);
+      return { status: 207, text: root(reply) };
+    }
+    assert.ok(body.includes('calendar-multiget'));
+    assert.equal(request.reportDepth, 'omit');
+    assert.ok(body.includes('/personal/a.ics') && body.includes('/personal/c.ics') && !body.includes('/personal/b.ics'));
+    return failMultiget ? { status: 503 } : { status: 207, text: root(event(a, 'new') + event(c, 'c')) };
+  };
+  const sync = () => syncCalendarCache(f.store, profile, transport, fetchCalendarEvents, calendarVersion,
+    undefined, () => false, undefined, undefined, undefined, fetchCalendarChanges);
+  assert.deepEqual(await sync(), []);
+  const saved = (await f.store.read()).resources.find(({ url }) => url === a);
+  await queueCalendarEvent(f.store, profile, { source: saved, data: good('local-pending') });
+  requests.length = 0;
+  assert.deepEqual(await sync(), []);
+  assert.equal(requests.length, 1, 'an unchanged calendar only needs one small report');
+
+  const before = await f.store.read();
+  server = 'changed';
+  failMultiget = true;
+  assert.match((await sync()).join(), /HTTP 503/, JSON.stringify({ requests, versions: before.versions }));
+  assert.deepEqual(await f.store.read(), before);
+  failMultiget = false;
+  assert.deepEqual(await sync(), []);
+  const after = await f.store.read();
+  assert.match(after.versions[personal], /urn:sync:3/);
+  assert.deepEqual(after.resources.map(({ url, etag }) => [url, etag]), [[a, '"new"'], [c, '"c"']]);
+  assert.deepEqual(after.changes, before.changes);
+
+  server = 'expired';
+  assert.deepEqual(await sync(), []);
+  assert.match((await f.store.read()).versions[personal], /urn:sync:4/);
+  server = 'unsupported';
+  assert.deepEqual(await sync(), []);
+  requests.length = 0;
+  assert.deepEqual(await sync(), []);
+  assert.equal(requests.length, 1);
+  assert.ok(requests[0].includes('propfind'));
 });
 
 test('a malformed REPORT entry retains its last valid copy and leaves the token eligible for retry', async () => {

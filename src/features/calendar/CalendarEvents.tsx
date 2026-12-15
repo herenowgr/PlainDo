@@ -15,6 +15,7 @@ import { CalendarConflicts, CalendarMoveStatus, CalendarSyncStatus } from './Cal
 import type { CalendarSync } from './useCalendarSync.ts';
 import { EventEditor, eventEditRestriction } from './EventEditor.tsx';
 import { CalendarWeek } from './CalendarWeek.tsx';
+import { eventGridColor } from './eventGridColor.ts';
 import { CalendarVisibilityButton, DesktopCalendarVisibility } from './CalendarVisibility.tsx';
 import { CalendarConnection } from './CalendarHome.tsx';
 import { usePullToRefresh } from '../webdav/usePullToRefresh.ts';
@@ -247,7 +248,7 @@ function MonthGrid({ start, date, today, events, account, onDate }: {
         <span className="calendar-date-number">{Number(day.slice(-2))}</span>
         <span className="calendar-date-events" aria-hidden>
           {daily.slice(0, 2).map((event) => <span className="calendar-date-event" key={event.key}
-            style={{ '--event-color': colors.get(event.source.calendar) } as CSSProperties}>{event.title}</span>)}
+            style={eventGridColor(colors.get(event.source.calendar))}>{event.title}</span>)}
           {count > 2 && <small>+{count - 2}</small>}
         </span>
       </button>;

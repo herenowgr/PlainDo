@@ -60,7 +60,8 @@ export function StorageApp() {
 }
 
 function MobileStorageApp() {
-  const [state, setState] = useState<{ mode: StorageProvider | null; setup?: { provider: StorageProvider; source?: CollectionCopy } }>();
+  const [state, setState] = useState<{ mode: StorageProvider | null; initialWebDav?: JournalDocument | null;
+    setup?: { provider: StorageProvider; source?: CollectionCopy } }>();
   const [problem, setProblem] = useState('');
 
   useEffect(() => {
@@ -70,7 +71,7 @@ function MobileStorageApp() {
       // Installs from before the storage choice already use WebDAV.
       const current = mode ?? (webdav ? 'webdav' : null);
       if (!mode && current) void writeStorageMode(current).catch(() => undefined);
-      setState({ mode: current });
+      setState({ mode: current, initialWebDav: current === 'webdav' ? webdav : undefined });
     }).catch((failure) => { if (active) setProblem(message(failure)); });
     return () => { active = false; };
   }, []);
@@ -103,7 +104,7 @@ function MobileStorageApp() {
       }} />;
   }
   if (!state.mode) return <StorageChoice choose={(provider) => setState({ mode: null, setup: { provider } })} />;
-  return <WebDavApp key={state.mode} provider={state.mode} onSwitch={switchStorage} />;
+  return <WebDavApp key={state.mode} provider={state.mode} initialJournal={state.initialWebDav} onSwitch={switchStorage} />;
 }
 
 function StorageChoice({ choose }: { choose: (provider: StorageProvider) => void }) {
@@ -132,18 +133,20 @@ function StorageChoice({ choose }: { choose: (provider: StorageProvider) => void
   );
 }
 
-export function WebDavApp({ provider = 'webdav', source, onLeave, onReady, onSwitch }: {
+export function WebDavApp({ provider = 'webdav', source, initialJournal, onLeave, onReady, onSwitch }: {
   provider?: StorageProvider;
   /** Lists to copy when the chosen destination has none (switching storage). */
   source?: CollectionCopy;
+  initialJournal?: JournalDocument | null;
   onLeave?: () => void;
   onReady?: () => Promise<void> | void;
   onSwitch?: (journal: JournalDocument) => Promise<void>;
 }) {
   const store = stores[provider];
   const folder = provider === 'folder';
-  const [journal, setJournal] = useState<JournalDocument | null>();
+  const [journal, setJournal] = useState<JournalDocument | null | undefined>(initialJournal ?? undefined);
   const [account, setAccount] = useState<DavAccount | null>(null);
+  const [openingConnection, setOpeningConnection] = useState(!folder);
   const [showSetup, setShowSetup] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [problem, setProblem] = useState('');
@@ -156,23 +159,24 @@ export function WebDavApp({ provider = 'webdav', source, onLeave, onReady, onSwi
 
   useEffect(() => {
     let active = true;
-    void Promise.allSettled([store.read(), folder ? savedFolder() : savedDavAccount()]).then(([local, saved]) => {
+    const savedConnection = Promise.allSettled([folder ? savedFolder() : savedDavAccount()]);
+    void (initialJournal === undefined ? store.read() : Promise.resolve(initialJournal)).then(async (local) => {
       if (!active) return;
-      if (local.status === 'rejected') {
-        setProblem(message(local.reason));
-        return;
-      }
-      setJournal(local.value);
-      const activeFolder = saved.status === 'fulfilled' && local.value?.webdav && saved.value &&
-        sameAccount(local.value.webdav.account, saved.value) ? saved.value : null;
-      if (activeFolder) setAccount(activeFolder);
+      if (local && !folder) setJournal(local);
+      const [saved] = await savedConnection;
+      if (!active) return;
+      if (!local || folder) setJournal(local);
+      const matching = saved.status === 'fulfilled' && local?.webdav && saved.value &&
+        sameAccount(local.webdav.account, saved.value) ? saved.value : null;
+      setAccount(matching);
+      setOpeningConnection(false);
       if (saved.status === 'rejected') setProblem(message(saved.reason));
-      if (windowsDesktop && (!local.value || desktopSetupPending())) {
-        setDesktopSetup({ step: activeFolder ? 'calendar' : 'folder', first: true, prefill: !!activeFolder });
+      if (windowsDesktop && (!local || desktopSetupPending())) {
+        setDesktopSetup({ step: matching ? 'calendar' : 'folder', first: true, prefill: !!matching });
       }
-    });
+    }).catch((failure) => { if (active) setProblem(message(failure)); });
     return () => { active = false; };
-  }, [store, folder]);
+  }, [store, folder, initialJournal]);
 
   if (journal === undefined) return (
     <main className="shell">
@@ -205,7 +209,7 @@ export function WebDavApp({ provider = 'webdav', source, onLeave, onReady, onSwi
   const workspace = journal && <CollectionPreview key={`${savedAccount?.endpoint ?? ''}:${workspaceRun}`} initial={journal} store={store} storage={provider} attachments={attachments} checklists={attachments}
     openDesktopSetup={windowsDesktop ? openDesktopSetup : undefined}
     calendar={<CalendarHome />} calendarSettings={<CalendarHome settings />} syncPanel={(current, receive, surface) => (
-    <SyncPanel provider={provider} journal={current} store={store} connected={!!account} surface={surface} receive={receive} attachments={attachments}
+    <SyncPanel provider={provider} journal={current} store={store} connected={!!account} openingConnection={openingConnection} surface={surface} receive={receive} attachments={attachments}
       initialError={problem}
       connect={() => { setJournal(current); setShowSetup(true); }}
       switchCollection={() => { setJournal(current); setSwitching(true); }}
@@ -635,11 +639,12 @@ function ConnectionForm({ store, journal, replace = false, source, initialError,
   );
 }
 
-function SyncPanel({ provider, journal, surface, connected, store, receive, connect, switchCollection, switchStorage, disconnect, initialError, attachments }: {
+function SyncPanel({ provider, journal, surface, connected, openingConnection, store, receive, connect, switchCollection, switchStorage, disconnect, initialError, attachments }: {
   provider: StorageProvider;
   journal: JournalDocument;
   surface: 'home' | 'list' | 'views' | 'settings' | null;
   connected: boolean;
+  openingConnection: boolean;
   store: JournalStore;
   receive: (journal: JournalDocument) => void;
   connect: () => void;
@@ -936,14 +941,15 @@ function SyncPanel({ provider, journal, surface, connected, store, receive, conn
   const lastSync = lastRefresh && sameAccount(lastRefresh.account, account) ? lastRefresh.at : journal.webdav!.lastSync;
   const pending = journal.pending.length;
   const offline = !!problem && connectionProblemKind(problem) === 'offline';
-  const listProblem = !connected || needsCredentials ? folder ? 'Allow access to the folder again to keep saving changes.' : 'Reconnect to WebDAV to resume sync.'
+  const reconnect = !openingConnection && (!connected || needsCredentials);
+  const listProblem = reconnect ? folder ? 'Allow access to the folder again to keep saving changes.' : 'Reconnect to WebDAV to resume sync.'
     : conflict ? folder ? 'A list changed both in the folder and on this device. Review the conflict.' : 'A WebDAV sync conflict needs review.'
     : journal.uploads?.some(({ state }) => state === 'collision') ? folder ? 'Choose a new destination for a file on Home.' : 'Choose a new upload destination on Home.'
     : filesProblem ? folder ? 'Some files could not be saved to the folder.' : 'Some files could not be uploaded.'
     : problem ? offline && !folder ? 'WebDAV is offline.' : problem : '';
   // Lists and My Views stay quiet like Home: a thin bar while syncing, words only when something needs the user (User 0, 2026-12-13).
   const listStatus = busy ? '' : listProblem;
-  const status = busy ? syncingLabel : !connected ? folder ? 'No folder access' : 'Disconnected' : needsCredentials ? 'Sign-in required' : conflict ? 'Conflict'
+  const status = openingConnection ? 'Opening connection…' : busy ? syncingLabel : !connected ? folder ? 'No folder access' : 'Disconnected' : needsCredentials ? 'Sign-in required' : conflict ? 'Conflict'
     : problem ? offline && !folder ? 'Offline' : folder ? 'Folder unavailable' : 'Sync unavailable'
     : filesProblem ? folder ? 'File not saved' : 'File upload unavailable'
       : viewsProblem ? folder ? 'Views not saved to folder' : 'View sync unavailable'
@@ -952,7 +958,7 @@ function SyncPanel({ provider, journal, surface, connected, store, receive, conn
       : pending || pendingViews || pendingContexts || pendingFiles || activeTransfers ? folder ? 'Waiting to save' : 'Pending sync'
       : folder ? 'Up to date' : 'Synced';
   // BF-15: a failing calendar transfer is a sync problem too.
-  const homeProblem = !connected || needsCredentials || conflict || problem || initialError || filesProblem || viewsProblem || contextsProblem ||
+  const homeProblem = reconnect || conflict || problem || initialError || filesProblem || viewsProblem || contextsProblem ||
     transferProblem || !!notices?.length;
   return (
     <>
@@ -976,16 +982,16 @@ function SyncPanel({ provider, journal, surface, connected, store, receive, conn
     {surface === 'list' && (
       <div className="list-sync">
         <p role="status">{listStatus}</p>
-        {!connected || needsCredentials ? <button className="text-button" type="button" onClick={connect}>{reconnectLabel}</button>
-          : conflict ? <button ref={reviewTrigger} className="text-button" type="button" disabled={busy}
+        {reconnect ? <button className="text-button" type="button" onClick={connect}>{reconnectLabel}</button>
+          : connected && (conflict ? <button ref={reviewTrigger} className="text-button" type="button" disabled={busy}
             onClick={() => void beginReview()}>Resolve conflict</button> : !busy && (
           <button type="button" className="text-button" data-idle={!listProblem ? '' : undefined}
             onClick={() => run.current()}>{shortSyncLabel}</button>
-        )}
+        ))}
       </div>
     )}
     {surface === 'views' && <div className="list-sync">
-      <p role="status">{busy ? '' : !connected || needsCredentials ? `${reconnectLabel} from Home to ${folder ? 'save' : 'sync'} views.`
+      <p role="status">{busy ? '' : reconnect ? `${reconnectLabel} from Home to ${folder ? 'save' : 'sync'} views.`
           : viewsProblem || (problem && (folder ? 'Could not refresh from the folder.' : `Could not sync with ${place}.`))}</p>
       {connected && !needsCredentials && !busy && <button type="button" className="text-button"
         data-idle={!viewsProblem && !problem ? '' : undefined} onClick={() => run.current()}>{shortSyncLabel}</button>}
@@ -1020,7 +1026,7 @@ function SyncPanel({ provider, journal, surface, connected, store, receive, conn
         <span role="status">{status}{pending > 0 && ` · ${pending} pending`}</span>
         {connected && !needsCredentials
           ? !busy && <button className="text-button" type="button" onClick={() => run.current()}>{syncLabel}</button>
-          : <button className="text-button" type="button" onClick={connect}>{reconnectLabel}</button>}
+          : reconnect && <button className="text-button" type="button" onClick={connect}>{reconnectLabel}</button>}
       </div>
       {(problem || initialError) && <p className="error" role="alert">{problem || initialError}</p>}
       {!!notices?.length && <div className="notice">

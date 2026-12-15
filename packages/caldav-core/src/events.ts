@@ -6,7 +6,7 @@ import { CalDavError, parseCalDavMultistatus } from './discovery.ts';
 import { isStrongEtag } from './etag.ts';
 
 export type EventRequest = { calendar: string; url: string } & (
-  | { method: 'REPORT' | 'PROPFIND' | 'PUT'; body: string; etag?: string; create?: boolean }
+  | { method: 'REPORT' | 'PROPFIND' | 'PUT'; body: string; etag?: string; create?: boolean; reportDepth?: '0' | 'omit' }
   | { method: 'GET' | 'DELETE'; etag?: string }
 );
 export type EventTransport = (request: EventRequest) => Promise<{ status: number; text?: string; etag?: string }>;
@@ -29,6 +29,29 @@ function fileInCalendar(calendar: string, resource: string) {
 
 /** A calendar's events. `incomplete` lists entries the server named without their data: keep their last saved copy. */
 export type CalendarSnapshot = EventResource[] & { incomplete?: string[] };
+
+const dav = 'DAV:';
+const caldav = 'urn:ietf:params:xml:ns:caldav';
+const collectionVersion = (token: string, ctag = '') => JSON.stringify(['validated-addresses', token, ctag]);
+const xmlText = (value: string) => value.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');
+const incompleteCalendar = () => new CalDavError('The server returned an incomplete calendar.');
+
+function readReportEvent(resource: ReturnType<typeof parseCalDavMultistatus>[number], calendar: string) {
+  const { url, status, property } = resource;
+  if (status !== undefined) requireStatus(status, [200]);
+  const data = property(caldav, 'calendar-data')?.textContent;
+  if (!data) throw incompleteCalendar();
+  const root = parseCalendar(data);
+  const events = root.getAllSubcomponents('vevent');
+  if (!events.length && !root.getAllSubcomponents().some((component) =>
+    ['vtodo', 'vjournal', 'vfreebusy'].includes(component.name) && component.getFirstPropertyValue('uid'))) throw incompleteCalendar();
+  if (events.some((event) => !event.getFirstPropertyValue('uid') ||
+    (!(event.getFirstPropertyValue('dtstart') instanceof ICAL.Time) && event.getFirstPropertyValue('status') !== 'CANCELLED'))) {
+    throw incompleteCalendar();
+  }
+  const tag = property(dav, 'getetag')?.textContent?.trim();
+  return events.length ? { calendar, url, data, etag: isStrongEtag(tag) ? tag : undefined } : null;
+}
 
 export async function fetchCalendarEvents(transport: EventTransport, calendar: string): Promise<CalendarSnapshot> {
   const body = '<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">' +
@@ -56,24 +79,17 @@ export async function fetchCalendarEvents(transport: EventTransport, calendar: s
     }
     if (!fileInCalendar(calendar, url)) throw new CalDavError('The server returned an incomplete calendar.');
     if (incomplete.has(url)) continue;
-    const data = property('urn:ietf:params:xml:ns:caldav', 'calendar-data')?.textContent;
-    const tag = property('DAV:', 'getetag')?.textContent?.trim();
-    const etag = isStrongEtag(tag) ? tag : undefined;
     const previous = events.get(url);
     // One unreadable entry must not hide the rest of the calendar (BF-44). Conflicting rows for
     // one address are unreadable too: never create duplicate events or guess which version to use.
     try {
-      if (status !== undefined) requireStatus(status, [200]);
+      const event = readReportEvent({ url, status, property }, calendar);
+      if (!event) throw incompleteCalendar();
       if (previous) {
-        if (previous.data === data && previous.etag === etag) continue;
+        if (previous.data === event.data && previous.etag === event.etag) continue;
         throw new CalDavError('The server returned contradictory event versions.');
       }
-      const entries = data ? parseCalendar(data).getAllSubcomponents('vevent') : [];
-      if (!data || !entries.length || entries.some((event) => !event.getFirstPropertyValue('uid') ||
-        (!(event.getFirstPropertyValue('dtstart') instanceof ICAL.Time) && event.getFirstPropertyValue('status') !== 'CANCELLED'))) {
-        throw new Error('Calendar event could not be read.');
-      }
-      events.set(url, { calendar, url, data, etag });
+      events.set(url, event);
     } catch {
       incomplete.add(url);
       events.delete(url);
@@ -99,7 +115,62 @@ export async function calendarVersion(transport: EventTransport, calendar: strin
   const values = [collection.property('DAV:', 'sync-token'), collection.property('http://calendarserver.org/ns/', 'getctag')]
     .map((node) => node?.textContent?.trim() ?? '');
   // Recheck snapshots accepted before REPORT addresses were validated.
-  return values.some(Boolean) ? JSON.stringify(['validated-addresses', ...values]) : undefined;
+  return values.some(Boolean) ? collectionVersion(values[0], values[1]) : undefined;
+}
+
+/** An authoritative delta. Publish its version only with all of its changes. */
+export async function fetchCalendarChanges(transport: EventTransport, calendar: string, previous: string | undefined) {
+  if (!previous?.startsWith('["validated-addresses",')) return;
+  let storedToken: unknown;
+  try { [, storedToken] = JSON.parse(previous) as [string, unknown]; }
+  catch { return; }
+  if (typeof storedToken !== 'string' || !storedToken) return;
+  let token = storedToken;
+  const changed = new Map<string, boolean>();
+  const calendarPath = calendar.replace(/\/$/u, '');
+  for (let page = 0; ; page++) {
+    if (page === 32) return 'full' as const;
+    const body = `<d:sync-collection xmlns:d="DAV:"><d:sync-token>${xmlText(token)}</d:sync-token>` +
+      '<d:sync-level>1</d:sync-level><d:prop><d:getetag/></d:prop></d:sync-collection>';
+    const response = await transport({ calendar, url: calendar, method: 'REPORT', reportDepth: '0', body });
+    if ([400, 405, 415, 501].includes(response.status)) return 'unsupported' as const;
+    if ([403, 409, 410, 422, 507].includes(response.status)) return 'full' as const;
+    requireStatus(response.status, [207]);
+    const report: { syncToken?: string } = {};
+    let more = false;
+    const seen = new Set<string>();
+    for (const { url, status, property } of parseCalDavMultistatus(response.text ?? '', calendar, true, report)) {
+      if (seen.has(url)) throw incompleteCalendar();
+      seen.add(url);
+      if (url.replace(/\/$/u, '') === calendarPath && status === 507) { more = true; continue; }
+      if (!fileInCalendar(calendar, url)) throw incompleteCalendar();
+      if (status === 404) changed.set(url, false);
+      else if ((status === undefined || status === 200) && property(dav, 'getetag')?.textContent?.trim()) changed.set(url, true);
+      else throw incompleteCalendar();
+    }
+    if (!report.syncToken || (report.syncToken === token && (more || seen.size))) throw incompleteCalendar();
+    token = report.syncToken;
+    if (!more) break;
+  }
+  const fetch = [...changed].flatMap(([url, exists]) => exists ? [url] : []);
+  const events: EventResource[] = [];
+  for (let start = 0; start < fetch.length; start += 100) {
+    const requested = new Set(fetch.slice(start, start + 100));
+    const hrefs = [...requested].map((url) => `<d:href>${xmlText(new URL(url).pathname)}</d:href>`).join('');
+    const body = `<c:calendar-multiget xmlns:d="DAV:" xmlns:c="${caldav}"><d:prop><d:getetag/>` +
+      `<c:calendar-data/></d:prop>${hrefs}</c:calendar-multiget>`;
+    const response = await transport({ calendar, url: calendar, method: 'REPORT', reportDepth: 'omit', body });
+    if ([400, 405, 415, 501].includes(response.status)) return 'unsupported' as const;
+    requireStatus(response.status, [207]);
+    for (const resource of parseCalDavMultistatus(response.text ?? '', calendar, true)) {
+      if (!requested.delete(resource.url)) throw incompleteCalendar();
+      if (resource.status === 404) continue;
+      const event = readReportEvent(resource, calendar);
+      if (event) events.push(event); // Mixed collections can also contain VTODO or VJOURNAL.
+    }
+    if (requested.size) throw incompleteCalendar();
+  }
+  return { events, replaced: new Set(changed.keys()), version: token === storedToken ? previous : collectionVersion(token) };
 }
 
 export async function readCalendarEvent(transport: EventTransport, calendar: string, url: string): Promise<EventResource | null> {

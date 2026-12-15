@@ -75,7 +75,9 @@ export function androidEventData(master: AndroidEvent, exceptions: AndroidEvent[
     writeDates(item, 'exdate', row.exdate, allDay);
     if (row.originalInstanceTime !== null) writeTime(root, item, 'recurrence-id', Number(row.originalInstanceTime),
       master.allDay === '1', master.eventTimezone || 'UTC', true);
-    if (row.invitation === '1' || row.hasExtendedProperties === '1' ||
+    // An in-place update preserves the master's extended properties. Editing a
+    // series can replace or remove exception rows, so those still need protection.
+    if (row.invitation === '1' || (row !== master && row.hasExtendedProperties === '1') ||
         row.reminders.some(({ minutes, method }) => minutes < 0 || (method !== 0 && method !== 1))) {
       root.updatePropertyWithValue('x-plaindo-android-readonly', 'yes');
     }

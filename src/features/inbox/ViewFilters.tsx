@@ -112,7 +112,6 @@ export function FilterFields({ records, filters, onChange, sources = false, ener
             onChange={(event) => update({ sources: event.currentTarget.checked ? [...filters.sources ?? [], file] : filters.sources?.filter((item) => item !== file) })} />
             {listNames[file]}</label>
         ))}
-        {!filters.sources?.length && <small>Searching all lists</small>}
         <label><input type="checkbox" checked={filters.availableOnly ?? false}
           onChange={(event) => update({ availableOnly: event.currentTarget.checked || undefined })} />Available actions only</label>
       </fieldset>}

@@ -74,7 +74,7 @@ More about PlainDo, GTD and the GTD.txt format at **[plaindo.eu](https://plaindo
 
 ### Calendar
 
-Open **Calendar → Connect calendar** and choose **Android calendars** or **CalDAV**. Show calendars already available to Android, including Google Calendar when it syncs to your device, or create a device-only calendar. Android calendars and calendars from one or more CalDAV accounts appear together. Use **Calendars** to choose what to show and **Manage calendars** to add a source or set a writable **Default calendar**.
+Open **Calendar → Connect calendar** and choose **Android calendars** or **CalDAV**. Show calendars already available to Android, including Google Calendar when it syncs to your device, or create a device-only calendar. Android calendars and calendars from one or more CalDAV accounts appear together. Open **Calendars** to choose what to show, set a writable **Default calendar**, or use **Add calendar**.
 
 CalDAV starts syncing when you confirm your calendar selection. To refresh calendars, pull down from the top of the Calendar view and release, or choose **Settings → Calendar → Sync now**. The Android event editor uses 24-hour time.
 
@@ -85,7 +85,7 @@ To move a standalone event, choose another writable calendar in **Edit event** a
 Use Day, Week, Month or Agenda. Home shows how many events you have today. You can move a compatible list item to the calendar, or move a single editable event back to a list. PlainDo keeps the source until it confirms the save at the destination. A transfer already underway can finish while its calendar is hidden.
 
 <p align="center">
-  <img src="assets/readme/calendar.webp" alt="Calendar Day view with three events, and Week view for Dec 7 to 13" width="460">
+  <img src="assets/readme/calendar.webp" alt="Calendar Day view with three events and Week view with colored all-day and timed events" width="460">
 </p>
 
 ### Checklists

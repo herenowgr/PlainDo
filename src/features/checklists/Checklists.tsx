@@ -375,6 +375,7 @@ export function ChecklistScreen({ files, path, footer, backLabel, onBack, review
   const [addTrigger, setAddTrigger] = useState<HTMLButtonElement>();
   const [optimisticText, setOptimisticText] = useState<string>();
   const changing = useRef(false);
+  const checklistRead = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const screen = useRef<HTMLElement>(null);
   const restoredPosition = useRef(false);
@@ -388,6 +389,8 @@ export function ChecklistScreen({ files, path, footer, backLabel, onBack, review
   useEffect(() => { heading.current?.focus(); }, [path]);
   useEffect(() => {
     let active = true;
+    const read = ++checklistRead.current;
+    const current = () => active && read === checklistRead.current && !changing.current;
     setError('');
     async function load() {
       if (session) return prepareReviewSession(files, session);
@@ -396,18 +399,19 @@ export function ChecklistScreen({ files, path, footer, backLabel, onBack, review
     }
     void load()
       .then(({ checklist, notice }) => {
-        if (active) {
+        if (current()) {
           setChecklist(checklist);
           if (notice) setNotice(notice);
         }
       })
-      .catch((failure) => { if (active) setError(errorText(failure)); });
+      .catch((failure) => { if (current()) setError(errorText(failure)); });
     return () => { active = false; };
   }, [files, path, attempt, review, session]);
 
   async function change(preview: string, run: (current: ChecklistText) => Promise<ChecklistResult>) {
     if (!checklist || changing.current) return;
     changing.current = true;
+    checklistRead.current++;
     setOptimisticText(preview);
     setBusy(true);
     setNotice('');
@@ -419,7 +423,12 @@ export function ChecklistScreen({ files, path, footer, backLabel, onBack, review
       if (outcome === 'reloaded') setNotice('This checklist changed. Showing the latest version.');
       else if (!next.etag) setNotice('Saved. Refresh to check for other changes.');
     } catch (failure) { setError(errorText(failure)); }
-    finally { changing.current = false; setOptimisticText(undefined); setBusy(false); }
+    finally {
+      checklistRead.current++;
+      changing.current = false;
+      setOptimisticText(undefined);
+      setBusy(false);
+    }
   }
 
   const entries = checklist ? checklistEntries(optimisticText ?? checklist.text) : [];
@@ -469,7 +478,8 @@ export function ChecklistScreen({ files, path, footer, backLabel, onBack, review
           const occurrence = stepOccurrences.get(entry.item.text) ?? 0;
           stepOccurrences.set(entry.item.text, occurrence + 1);
           const group = groups?.get(entry.item.line);
-          const checkbox = <input type="checkbox" checked={entry.item.checked} disabled={busy || structured?.busy || session?.finishing}
+          const checkbox = <input type="checkbox" checked={entry.item.checked} disabled={structured?.busy || session?.finishing}
+            aria-disabled={busy || undefined} onClick={(event) => { if (changing.current) event.preventDefault(); }}
             onChange={(event) => {
               const checked = event.currentTarget.checked;
               void change(setChecked(checklist.text, entry.item.line, checked),
@@ -481,8 +491,8 @@ export function ChecklistScreen({ files, path, footer, backLabel, onBack, review
             {structured && destination ? <div className="checklist-item review-step">
               <label aria-label={`Check ${entry.item.text}`}>{checkbox}</label>
               <button type="button" className="text-button" data-review-step={entry.item.text}
-                data-review-occurrence={occurrence} disabled={busy || structured.busy}
-                onClick={() => structured.openStep(destination, { text: entry.item.text, occurrence })}>
+                data-review-occurrence={occurrence} disabled={structured.busy} aria-disabled={busy || undefined}
+                onClick={() => { if (!changing.current) structured.openStep(destination, { text: entry.item.text, occurrence }); }}>
                 <span>{entry.item.text}</span><ChevronRight aria-hidden size={16} />
               </button>
             </div> :

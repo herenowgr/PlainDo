@@ -246,10 +246,12 @@ impl WindowsCalDav {
                 return Err("Choose the calendar collection address.".into());
             }
             let report = method == "REPORT";
-            request = xml_body(
-                request.header("Depth", if report { "1" } else { "0" }),
-                args,
-            )?;
+            request = match (report, args["reportDepth"].as_str()) {
+                (true, Some("omit")) => request,
+                (true, Some("0")) | (false, _) => request.header("Depth", "0"),
+                (true, _) => request.header("Depth", "1"),
+            };
+            request = xml_body(request, args)?;
             return response(
                 request,
                 false,

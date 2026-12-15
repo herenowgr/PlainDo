@@ -12,5 +12,5 @@ const androidWritePolicy: CalendarWritePolicy = (calendar) => isAndroidCalendarA
 export const flushCalendarChanges: typeof flush = (store, account, transport, canStartWrite) =>
   flush(store, account, transport, canStartWrite, androidWritePolicy);
 
-export const syncCalendarCache: typeof sync = (store, account, transport, fetchEvents, versionOf, onRefresh, canStartWrite, serialize, active) =>
-  sync(store, account, transport, fetchEvents, versionOf, onRefresh, canStartWrite, serialize, active, androidWritePolicy);
+export const syncCalendarCache: typeof sync = (store, account, transport, fetchEvents, versionOf, onRefresh, canStartWrite, serialize, active, _policy, readChanges) =>
+  sync(store, account, transport, fetchEvents, versionOf, onRefresh, canStartWrite, serialize, active, androidWritePolicy, readChanges);

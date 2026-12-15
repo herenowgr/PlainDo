@@ -5,6 +5,7 @@ import { calendarDisplayColor } from '../../calendar/calendars.ts';
 import type { CalendarAccount } from '../../calendar/calendars.ts';
 import { offsetDays } from '../../calendar/events.ts';
 import type { CalendarOccurrence } from '../../calendar/events.ts';
+import { eventGridColor } from './eventGridColor.ts';
 
 const minutesPerDay = 24 * 60;
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short', timeZone: 'UTC' });
@@ -20,7 +21,7 @@ function layoutDay(events: CalendarOccurrence[], day: string) {
   const slots = events.map((event) => {
     const start = event.date < day ? 0 : minutes(event.time);
     const end = event.endDate > day ? minutesPerDay : minutes(event.endTime);
-    return { event, start, end: Math.min(minutesPerDay, Math.max(start + 15, end)), lane: 0 };
+    return { event, start, end: Math.min(minutesPerDay, Math.max(start + 20, end)), lane: 0 };
   }).sort((a, b) => a.start - b.start || b.end - a.end);
   const groups: { slots: typeof slots; laneEnds: number[]; end: number }[] = [];
 
@@ -62,8 +63,8 @@ export function CalendarWeek({ start, selected, today, events, account, onDate, 
     const when = event.allDay ? 'All day' : `${event.time}–${event.endTime}`;
     const label = [event.title, when, calendar?.name].filter(Boolean).join(' · ');
     return <button type="button" className="calendar-week-event" key={event.key} title={label} aria-label={label}
-      style={{ '--event-color': calendar && calendarDisplayColor(calendar), ...placement } as CSSProperties}
-      onClick={() => onOpen(event, day)}>{event.title}</button>;
+      style={{ ...eventGridColor(calendar && calendarDisplayColor(calendar)), ...placement }}
+      onClick={() => onOpen(event, day)}><span>{event.title}</span></button>;
   }
 
   return <section className="calendar-week" aria-label="Week schedule">

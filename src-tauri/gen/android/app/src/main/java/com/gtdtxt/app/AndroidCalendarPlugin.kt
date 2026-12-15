@@ -427,9 +427,11 @@ class AndroidCalendarPlugin(private val activity: Activity) : Plugin(activity) {
         val current = before?.master
         if (current == null && args.action == "delete") return result(404)
         if (before?.etag != args.etag) return result(412)
-        if (before != null && (listOf(before.master) + before.exceptions).any {
+        // Existing master rows are updated in place without touching their extended
+        // properties. Series edits can remove exception rows and their properties.
+        if (current?.optString("invitation") == "1" || before?.exceptions?.any {
             it.optString("invitation") == "1" || it.optString(E.HAS_EXTENDED_PROPERTIES) == "1"
-        }) return result(403)
+        } == true) return result(403)
 
         val operations = arrayListOf<ContentProviderOperation>()
         val calendarAssertion = ContentProviderOperation.newAssertQuery(ContentUris.withAppendedId(C.CONTENT_URI, args.calendar))

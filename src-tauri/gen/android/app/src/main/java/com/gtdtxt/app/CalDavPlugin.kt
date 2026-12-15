@@ -45,6 +45,7 @@ internal class CalendarArgs {
     var revision: String? = null
     var id: String? = null
     var depth: Int = 0
+    var reportDepth: String? = null
     var body: String? = null
     var settings: String? = null
     var method: String? = null
@@ -214,7 +215,12 @@ class CalDavPlugin(private val activity: Activity) : Plugin(activity) {
         }
         if (args.method == "REPORT") {
             require(target == collection)
-            return davResponse(builder.header("Depth", "1").method("REPORT",
+            when (args.reportDepth) {
+                "0" -> builder.header("Depth", "0")
+                "omit" -> Unit
+                else -> builder.header("Depth", "1")
+            }
+            return davResponse(builder.method("REPORT",
                 requireNotNull(args.body).toRequestBody("application/xml; charset=utf-8".toMediaType())), reportClient, REPORT_LIMIT_BYTES)
         }
         val prefix = collection.pathSegments.dropLastWhile { it.isEmpty() }

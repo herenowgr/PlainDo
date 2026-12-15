@@ -93,10 +93,14 @@ function resolve(value: string, base: string): string | undefined {
   } catch { /* Skip malformed references. */ }
 }
 
-export function parseCalDavMultistatus(text: string, base: string, requireAddress = false) {
+export function parseCalDavMultistatus(text: string, base: string, requireAddress = false, report?: { syncToken?: string }) {
   const root = parseXml(text);
   if (!root || root.namespaceURI !== dav || root.localName !== 'multistatus') {
     throw new CalDavError('The server did not return valid CalDAV discovery data.');
+  }
+  if (report) {
+    const tokens = children(root, dav, 'sync-token');
+    if (tokens.length === 1 && !tokens[0].children.length) report.syncToken = tokens[0].textContent.trim();
   }
   return children(root, dav, 'response').flatMap((response) => {
     const href = child(response, dav, 'href')?.textContent?.trim();

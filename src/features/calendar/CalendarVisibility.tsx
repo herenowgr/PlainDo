@@ -93,11 +93,8 @@ function CalendarVisibilityDialog({ onClose, trigger, initialManage }: { onClose
   const heading = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  const [managing, setManaging] = useState(initialManage);
   const [adding, setAdding] = useState(false);
   const addTrigger = useRef<HTMLButtonElement>(null);
-  const manageTrigger = useRef<HTMLButtonElement>(null);
-  const returningToVisibility = useRef(false);
 
   useEffect(() => {
     const element = dialog.current;
@@ -105,12 +102,7 @@ function CalendarVisibilityDialog({ onClose, trigger, initialManage }: { onClose
     return () => { element?.close(); if (trigger?.isConnected) trigger.focus(); };
   }, [trigger]);
 
-  useEffect(() => {
-    if (returningToVisibility.current && !managing) {
-      returningToVisibility.current = false;
-      manageTrigger.current?.focus();
-    } else heading.current?.focus();
-  }, [managing]);
+  useEffect(() => { heading.current?.focus(); }, []);
 
   if (!calendar) return null;
   const sources = calendar.sources.filter((source) => source.account?.calendars.length);
@@ -129,23 +121,14 @@ function CalendarVisibilityDialog({ onClose, trigger, initialManage }: { onClose
       .finally(() => setBusy(false));
   }
 
-  function goBack() {
-    if (busy) return;
-    if (managing && !initialManage) {
-      returningToVisibility.current = true;
-      setProblem('');
-      setManaging(false);
-    } else onClose();
-  }
-
   return <dialog className="calendar-dialog calendar-dialog-manage calendar-visibility" ref={dialog} aria-labelledby="calendar-visibility-title" onCancel={(event) => {
     event.preventDefault();
     event.stopPropagation();
-    goBack();
+    if (!busy) onClose();
   }}>
-    <h2 id="calendar-visibility-title" ref={heading} tabIndex={-1}>{managing ? 'Manage calendars' : 'Show calendars'}</h2>
+    <h2 id="calendar-visibility-title" ref={heading} tabIndex={-1}>{initialManage ? 'Manage calendars' : 'Show calendars'}</h2>
     {problem && <p className="error" role="alert">{problem}</p>}
-    {managing ? <div key="manage" className="editor calendar-management-content">
+    <div className="editor calendar-management-content">
       <label className="calendar-default-field">Default calendar
         <Select label="Default calendar" disabled={busy || !writable.length} value={calendar.account?.defaultCalendar ?? ''}
           onChange={(url) => {
@@ -161,8 +144,7 @@ function CalendarVisibilityDialog({ onClose, trigger, initialManage }: { onClose
           {writable.map(({ url, name, sourceLabel }) => <option key={url} value={url}>{name}{sourceLabel ? ` · ${sourceLabel}` : ''}</option>)}
         </Select>
       </label>
-    </div> : <div key="visibility" className="editor calendar-management-content">
-      {sources.flatMap((source) => {
+      {!initialManage && sources.flatMap((source) => {
         const account = source.account!;
         return calendarGroups(account).map(({ label, entries }) => {
           const shown = entries.filter(({ visible }) => visible).length;
@@ -188,16 +170,14 @@ function CalendarVisibilityDialog({ onClose, trigger, initialManage }: { onClose
           </fieldset>;
         });
       })}
-      {!sources.length && <p>No calendars connected.</p>}
-    </div>}
-    {managing ? <footer key="manage-footer" className="calendar-management-footer">
-      <button type="button" className="text-button" data-android-back disabled={busy} onClick={goBack}>Back</button>
-      <button type="button" className="primary" ref={addTrigger} disabled={busy} onClick={() => setAdding(true)}>Add calendar</button>
-    </footer> : <footer key="visibility-footer" className="calendar-management-footer">
-      <button type="button" className="text-button" ref={manageTrigger} disabled={busy}
-        onClick={() => { setProblem(''); setManaging(true); }}>Manage calendars</button>
-      <button type="button" className="primary" data-android-back disabled={busy} onClick={goBack}>Done</button>
-    </footer>}
+      {!initialManage && !sources.length && <p>No calendars connected.</p>}
+    </div>
+    <footer className="calendar-management-footer">
+      {initialManage && <button type="button" className="text-button" data-android-back disabled={busy} onClick={onClose}>Back</button>}
+      <button type="button" className={initialManage ? 'primary' : 'text-button'} ref={addTrigger}
+        disabled={busy} onClick={() => setAdding(true)}>Add calendar</button>
+      {!initialManage && <button type="button" className="primary" data-android-back disabled={busy} onClick={onClose}>Done</button>}
+    </footer>
     {adding && <CalendarConnection trigger={addTrigger.current} onClose={() => setAdding(false)} onDone={() => setAdding(false)} />}
   </dialog>;
 }

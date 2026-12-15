@@ -6,7 +6,7 @@ import { androidCalendarVersion, fetchAndroidEvents } from '../../platform/andro
 import type { EventResource } from '../../calendar/events.ts';
 import { calendarCacheStore, isCalendarWritePaused, withCalendarCache } from '../../platform/calendarCacheStore.ts';
 import { calendarEventTransport } from '../../platform/caldav.ts';
-import { calendarVersion, fetchCalendarEvents } from '../../sync/caldav/events.ts';
+import { calendarVersion, fetchCalendarChanges, fetchCalendarEvents } from '../../sync/caldav/events.ts';
 import { emptyCalendarCache, flushCalendarChanges, queueCalendarEvent, refreshCalendarEventVersion, resolveCalendarConflict, syncCalendarCache } from '../../sync/caldav/offline.ts';
 import type { CalendarCache } from '../../sync/caldav/offline.ts';
 
@@ -89,7 +89,7 @@ export function useCalendarSync(account: CalendarAccount | null | undefined) {
           : fetchCalendarEvents;
         const version = account.provider === 'android' ? () => androidCalendarVersion(account) : calendarVersion;
         const failures = await syncCalendarCache(session.store, account, transport, fetchEvents, version, refreshed,
-          canWrite, serialize, () => session.active);
+          canWrite, serialize, () => session.active, undefined, account.provider ? undefined : fetchCalendarChanges);
         error = failures.join(' ');
       } catch (failure) { error = message(failure); }
       try { await reload(); }

@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { androidEventData, androidEventFields, matchesAndroidWrite } from '../src/calendar/androidEvents.ts';
-import { calendarOccurrences, calendarSearchEntries, editCalendarEvent, emptyEventDraft, newCalendarEvent } from '../src/calendar/events.ts';
+import { calendarOccurrences, calendarSearchEntries, editCalendarEvent, emptyEventDraft, isTransferableCalendarEvent, newCalendarEvent } from '../src/calendar/events.ts';
 import { cancelQueuedTransferCreate, emptyCalendarCache, queueCalendarEvent, syncCalendarCache } from '../src/sync/caldav/offline.ts';
+import { canMoveCalendarEvent } from '../src/sync/caldav/moves.ts';
 import { androidEventTransport, disconnectAndroidCalendar, saveAndroidCalendar } from '../src/platform/androidCalendar.ts';
 
 const endpoint = 'https://android-1ce70982-e75a-46a0-953d-e53acd2b8a18.android-calendar.invalid/';
@@ -55,6 +56,26 @@ test('links on externally created Android events survive the provider round trip
   assert.equal(restored.draft.url, 'https://example.com/meeting');
   assert.equal(restored.draft.notes, 'Original notes');
   assert.ok(matchesAndroidWrite(receipt, sent));
+});
+
+test('Android events with extended properties can be edited in place with their reminders', () => {
+  const stored = { ...row, key: 'android-8', hasExtendedProperties: '1',
+    reminders: [0, 30, 60].map((minutes) => ({ minutes, method: 1 })) };
+  const [event] = calendarSearchEntries({
+    ...resource(androidEventData(stored)), restrictTransfer: true,
+  });
+  assert.equal(event.writable, true);
+  assert.equal(isTransferableCalendarEvent(event), false);
+  assert.equal(canMoveCalendarEvent(event), false);
+  const sent = editCalendarEvent(event, 'series', { ...event.draft, title: 'Edited title' });
+  assert.deepEqual(androidEventFields(sent).reminders, [0, 30, 60]);
+  assert.ok(matchesAndroidWrite(androidEventData({ ...stored, title: 'Edited title' }), sent));
+  assert.equal(calendarSearchEntries(resource(androidEventData({ ...stored, invitation: '1' })))[0].writable, false);
+
+  const series = { ...stored, dtend: null, duration: 'PT3600S', rrule: 'FREQ=DAILY;COUNT=3' };
+  const exception = { ...stored, key: 'android-9', originalInstanceTime: stored.dtstart };
+  const [restrictedSeries] = calendarSearchEntries(resource(androidEventData(series, [exception])));
+  assert.equal(restrictedSeries.writable, false);
 });
 
 test('Android all-day dates remain exclusive on the provider and inclusive in the editor', () => {

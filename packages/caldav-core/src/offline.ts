@@ -5,7 +5,7 @@ import type { EventResource } from './calendarEvents.ts';
 import { isStrongEtag } from './etag.ts';
 import { CalDavError } from './discovery.ts';
 import { calendarEventUrl, fetchCalendarEvents, matchesOpenXchangeWrite, readCalendarEvent, sameCalendarData, writeCalendarEvent } from './events.ts';
-import type { EventTransport } from './events.ts';
+import type { EventTransport, fetchCalendarChanges } from './events.ts';
 
 type Conflict = { id: string; server: EventResource | null };
 export type CalendarChange = {
@@ -319,21 +319,36 @@ export async function syncCalendarCache(
   serialize: <T>(task: () => Promise<T>) => Promise<T> = (task) => task(),
   active: () => boolean = () => true,
   writePolicy?: CalendarWritePolicy,
+  readChanges?: typeof fetchCalendarChanges,
 ) {
   const { errors, offline } = await serialize(() => flushCalendarChanges(store, account, transport, canStartWrite, writePolicy));
   if (offline || !active()) return [...errors];
   const visible = account.calendars.filter((calendar) => calendar.visible);
   const snapshots = new Map<string, EventResource[]>();
   const versions = new Map<string, string | undefined>();
+  const deltas = new Map<string, ReadonlySet<string>>();
   const incomplete = new Set<string>();
   const known = await store.read();
   let unchanged = 0;
   for (const calendar of visible) {
     if (!active()) return [...errors];
     try {
+      const previous = known.versions?.[calendar.url];
+      const cached = known.calendars.includes(calendar.url);
+      const delta = cached && readChanges ? await readChanges(transport, calendar.url, previous) : undefined;
+      if (delta && typeof delta !== 'string') {
+        if (!delta.replaced.size && delta.version === previous) { unchanged++; continue; }
+        snapshots.set(calendar.url, delta.events);
+        deltas.set(calendar.url, delta.replaced);
+        versions.set(calendar.url, delta.version);
+        continue;
+      }
       // Skip the download when the collection reports the same version as at the last full download.
-      const version = versionOf ? await versionOf(transport, calendar.url) : undefined;
-      if (version !== undefined && known.versions?.[calendar.url] === version && known.calendars.includes(calendar.url)) {
+      const reported = versionOf ? await versionOf(transport, calendar.url) : undefined;
+      // Remember an unsupported REPORT while keeping the existing CTag/version check.
+      const version = reported !== undefined && (delta === 'unsupported' || previous?.startsWith('full-only:'))
+        ? 'full-only:' + reported : reported;
+      if (!delta && version !== undefined && previous === version && cached) {
         unchanged++;
         continue;
       }
@@ -373,8 +388,12 @@ export async function syncCalendarCache(
       }
       const previous = new Map(current.resources.map((resource) => [resource.url, resource]));
       const calendars = [...new Set([...current.calendars, ...accepted.keys()])];
-      const resources = [...current.resources.filter((resource) => !accepted.has(resource.calendar) ||
-          (incomplete.has(resource.url) && !accepted.get(resource.calendar)!.some(({ url }) => url === resource.url))),
+      const resources = [...current.resources.filter((resource) => {
+        if (!accepted.has(resource.calendar)) return true;
+        const replaced = deltas.get(resource.calendar);
+        if (replaced) return !replaced.has(resource.url);
+        return incomplete.has(resource.url) && !accepted.get(resource.calendar)!.some(({ url }) => url === resource.url);
+      }),
         ...[...accepted.values()].flat().map((resource) => {
           const cached = previous.get(resource.url);
           return !resource.etag && cached?.calendar === resource.calendar && isStrongEtag(cached.etag) &&
