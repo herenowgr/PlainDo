@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { androidEventData, androidEventFields, matchesAndroidWrite } from '../src/calendar/androidEvents.ts';
+import { calendarOccurrences, calendarSearchEntries, editCalendarEvent, emptyEventDraft, newCalendarEvent } from '../src/calendar/events.ts';
+import { cancelQueuedTransferCreate, emptyCalendarCache, queueCalendarEvent, syncCalendarCache } from '../src/sync/caldav/offline.ts';
+import { androidEventTransport, disconnectAndroidCalendar, saveAndroidCalendar } from '../src/platform/androidCalendar.ts';
+
+const endpoint = 'https://android-1ce70982-e75a-46a0-953d-e53acd2b8a18.android-calendar.invalid/';
+const calendar = endpoint + '1/09bf421faba3a6ef8911bee73ffa2c22/';
+const key = '8fc28e00-fb1b-4e16-9f71-395c8bf5553a';
+const row = {
+  key, uid2445: `${key}@plaindo.local`, etag: '"native"', title: 'Calendar test',
+  dtstart: String(Date.parse('2026-03-30T06:00:00Z')), dtend: String(Date.parse('2026-03-30T07:00:00Z')),
+  originalInstanceTime: null, allDay: '0', eventTimezone: 'Europe/Athens', eventEndTimezone: null,
+  reminders: [],
+};
+const resource = (data) => ({ calendar, url: new URL(`${key}.ics`, calendar).href, etag: row.etag, data });
+
+test('Android receipts compare persistent fields and instants, including DST and notes with a link', () => {
+  const draft = { ...emptyEventDraft('2026-03-30', calendar), title: row.title, zone: 'Europe/Athens', start: '09:00', end: '10:00',
+    notes: 'The notes', url: 'https://example.com/meeting', alarm: '15' };
+  const sent = newCalendarEvent(draft, key);
+  const stored = { ...row, description: 'The notes\n\nPlainDo URL: https://example.com/meeting', reminders: [{ minutes: 15, method: 1 }] };
+  assert.equal(androidEventFields(sent).start, Number(row.dtstart));
+  assert.equal(matchesAndroidWrite(androidEventData(stored), sent), true);
+  assert.equal(matchesAndroidWrite(androidEventData({ ...stored, dtend: row.dtstart }), sent), false);
+  assert.equal(matchesAndroidWrite(androidEventData({ ...stored, uid2445: 'another-id' }), sent), false);
+  assert.equal(matchesAndroidWrite(androidEventData({ ...stored, reminders: [] }), sent), false);
+});
+
+test('editing the title of an Android event preserves both instants across a fall clock change', () => {
+  const zones = [
+    ['Europe/Athens', '2026-10-25T00:30:00Z', '2026-10-25T01:30:00Z'],
+    ['Europe/London', '2026-10-25T00:30:00Z', '2026-10-25T01:30:00Z'],
+    ['America/New_York', '2026-11-01T05:30:00Z', '2026-11-01T06:30:00Z'],
+  ];
+  for (const [zone, start, end] of zones) {
+    const stored = { ...row, eventTimezone: zone, dtstart: String(Date.parse(start)), dtend: String(Date.parse(end)) };
+    const data = androidEventData(stored);
+    const [event] = calendarSearchEntries(resource(data));
+    const edited = androidEventFields(editCalendarEvent(event, 'series', { ...event.draft, title: 'Edited title' }));
+    assert.equal(edited.start, Date.parse(start), zone);
+    assert.equal(edited.end, Date.parse(end), zone);
+    assert.equal(edited.zone, zone);
+  }
+});
+
+test('links on externally created Android events survive the provider round trip', () => {
+  const stored = { ...row, key: 'android-8', uid2445: null, description: 'Original notes' };
+  const [event] = calendarSearchEntries(resource(androidEventData(stored)));
+  const sent = editCalendarEvent(event, 'series', { ...event.draft, url: 'https://example.com/meeting' });
+  const receipt = androidEventData({ ...stored, description: androidEventFields(sent).notes });
+  const [restored] = calendarSearchEntries(resource(receipt));
+  assert.equal(restored.draft.url, 'https://example.com/meeting');
+  assert.equal(restored.draft.notes, 'Original notes');
+  assert.ok(matchesAndroidWrite(receipt, sent));
+});
+
+test('Android all-day dates remain exclusive on the provider and inclusive in the editor', () => {
+  const stored = { ...row, allDay: '1', eventTimezone: 'UTC',
+    dtstart: String(Date.parse('2026-03-30')), dtend: String(Date.parse('2026-04-01')) };
+  const data = androidEventData(stored);
+  const [event] = calendarOccurrences(resource(data), '2026-03-29', '2026-04-03');
+  assert.equal(event.draft.date, '2026-03-30');
+  assert.equal(event.draft.endDate, '2026-03-31');
+  assert.equal(androidEventFields(data).end, Number(stored.dtend));
+});
+
+test('Android recurring events expand with their original wall time and stay read-only', () => {
+  const stored = { ...row, dtend: null, duration: 'PT3600S', rrule: 'FREQ=DAILY;COUNT=3' };
+  const data = androidEventData(stored);
+  const events = calendarOccurrences(resource(data), '2026-03-29', '2026-04-03');
+  assert.deepEqual(events.map((event) => [event.date, event.draft.start, event.writable]), [
+    ['2026-03-30', '09:00', false], ['2026-03-31', '09:00', false], ['2026-04-01', '09:00', false],
+  ]);
+  assert.throws(() => androidEventFields(data), /standalone/u);
+});
+
+test('Android exclusions remove the matching recurring instances', () => {
+  const stored = { ...row, dtend: null, duration: 'PT3600S', rrule: 'FREQ=DAILY;COUNT=4', exrule: 'FREQ=DAILY;COUNT=2' };
+  const events = calendarOccurrences(resource(androidEventData(stored)), '2026-03-29', '2026-04-04');
+  assert.deepEqual(events.map((event) => event.date), ['2026-04-01', '2026-04-02']);
+});
+
+test('a recurrence starting in the repeated hour retains its provider instant', () => {
+  const start = Date.parse('2026-10-25T00:30:00Z');
+  const stored = { ...row, dtstart: String(start), dtend: null, duration: 'PT3600S', rrule: 'FREQ=DAILY;COUNT=2',
+    reminders: [{ minutes: 15, method: 1 }] };
+  const [event] = calendarOccurrences(resource(androidEventData(stored)), '2026-10-24', '2026-10-28');
+  assert.equal(event.reminderAt, start - 15 * 60_000);
+});
+
+const account = { id: 'android-test', endpoint, username: '', provider: 'android',
+  calendars: [{ url: calendar, visible: true, access: 'writable' }], defaultCalendar: calendar };
+
+function cacheStore(resources = []) {
+  let document = { ...emptyCalendarCache, calendars: [calendar], resources };
+  return { read: async () => document, update: async (edit) => (document = edit(document)) };
+}
+
+test('an Android event with a newer provider version cannot be deleted from a stale draft', async () => {
+  const before = resource(androidEventData({ ...row, availability: '0' }));
+  const after = { ...before, data: androidEventData({ ...row, availability: '1' }), etag: '"newer"' };
+  const cache = cacheStore([before]);
+  const methods = [];
+  await queueCalendarEvent(cache, account, { source: before, data: null });
+  await syncCalendarCache(cache, account, async ({ method }) => {
+    methods.push(method);
+    return { status: 200, text: after.data, etag: after.etag };
+  }, async () => [after]);
+  assert.deepEqual(methods, ['GET']);
+  assert.equal((await cache.read()).changes[0].conflict.server.etag, after.etag);
+});
+
+test('stopping a legacy transfer discards only its queued calendar create', async () => {
+  const data = androidEventData(row);
+  const cache = cacheStore();
+  await queueCalendarEvent(cache, account, { calendar, id: key, data });
+  await queueCalendarEvent(cache, account, { calendar, id: 'other', data });
+  await assert.rejects(() => cancelQueuedTransferCreate(cache, resource(data).url, calendar, data.replace('Calendar test', 'Different')));
+  await cancelQueuedTransferCreate(cache, resource(data).url, calendar, data);
+  assert.deepEqual((await cache.read()).changes.map(({ url }) => url), [new URL('other.ics', calendar).href]);
+});
+
+test('a legacy transfer stopped during its read cannot start the subsequent create', async () => {
+  const cache = cacheStore();
+  const data = androidEventData(row);
+  const url = resource(data).url;
+  await queueCalendarEvent(cache, account, { calendar, id: key, data });
+  let allowed = true;
+  const methods = [];
+  await syncCalendarCache(cache, account, async ({ method }) => {
+    methods.push(method);
+    allowed = false;
+    return { status: 404 };
+  }, async () => [], undefined, undefined, () => allowed);
+  assert.deepEqual(methods, ['GET']);
+  await cancelQueuedTransferCreate(cache, url, calendar, data);
+  assert.deepEqual((await cache.read()).changes, []);
+});
+
+test('disconnect and reconnect do not let an old Android transport start more requests', async () => {
+  const storage = new Map();
+  globalThis.localStorage = { getItem: (name) => storage.get(name), setItem: (name, value) => storage.set(name, value),
+    removeItem: (name) => storage.delete(name) };
+  let invoked = 0;
+  globalThis.window = { __TAURI_INTERNALS__: { invoke: async () => { invoked++; return { status: 404 }; } } };
+  try {
+    const old = androidEventTransport(saveAndroidCalendar(account));
+    const request = { method: 'GET', calendar, url: resource('').url };
+    await old(request);
+    disconnectAndroidCalendar();
+    await assert.rejects(() => old(request), /disconnected/u);
+    const current = androidEventTransport(saveAndroidCalendar(account));
+    await assert.rejects(() => old(request), /disconnected/u);
+    await current(request);
+    assert.equal(invoked, 2);
+  } finally {
+    delete globalThis.localStorage;
+    delete globalThis.window;
+  }
+});

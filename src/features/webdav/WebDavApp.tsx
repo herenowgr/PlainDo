@@ -1,0 +1,977 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { ChevronRight, Folder, FolderOpen, Server } from 'lucide-react';
+import { FolderEntryButton, FolderLocation } from '../../design/FolderNavigation.tsx';
+import { BrandHeading } from '../../design/BrandHeading.tsx';
+import { nativeJournalStore } from '../../platform/journalStore.ts';
+import { calendarCacheStore, pauseCalendarWrite, withCalendarCache } from '../../platform/calendarCacheStore.ts';
+import { calendarEventTransport } from '../../platform/caldav.ts';
+import { browseDavFolders, createDavFolder, davAttachments, davTransport, disconnectDavAccount, prepareDavAccount, savedDavAccount, saveDavAccount, selectDavFolder } from '../../platform/webdav.ts';
+import type { AttachmentService } from '../../platform/webdav.ts';
+import { ensureWeeklyReviewTemplate } from '../../application/checklists.ts';
+import { copyCollection, copyOf, destinationPlan, queueCopiedSettings } from '../../application/storageSwitch.ts';
+import type { CollectionCopy, StorageProvider } from '../../application/storageSwitch.ts';
+import { folderName, folderTransport, forgetFolder, pickFolder, savedFolder, saveFolder } from '../../platform/localFolder.ts';
+import { readStorageMode, writeStorageMode } from '../../platform/storageMode.ts';
+import { advanceJournal } from '../../repository/localJournal.ts';
+import type { JournalDocument, JournalStore } from '../../repository/localJournal.ts';
+import { DavError, initializeCollection, inspectCollection, requireSuccess } from '../../sync/webdav/client.ts';
+import { connectionProblemKind } from '../../sync/connectionStatus.ts';
+import { syncAttachmentUploads } from '../../sync/webdav/attachments.ts';
+import { syncCustomViews, viewsPending } from '../../sync/webdav/customViews.ts';
+import { syncContexts } from '../../sync/webdav/contexts.ts';
+import { syncCalendarTransfers, verifyCalendarDestinations } from '../../sync/calendarTransfers.ts';
+import { cacheTransferReceipt, cancelQueuedTransferCreate } from '../../sync/caldav/offline.ts';
+import type { CalendarTransfer } from '../../core/models/calendarTransfer.ts';
+import { reviewConflict, saveConflictResolution } from '../../sync/webdav/resolution.ts';
+import type { ConflictChoice, ConflictReview } from '../../sync/webdav/resolution.ts';
+import { checkCollectionPresent, collectionSwitchBlocker, openDavJournal, sameAccount, syncCollection, WriteVerificationError } from '../../sync/webdav/sync.ts';
+import type { DavAccount, DavTransport } from '../../sync/webdav/types.ts';
+import { CalendarHome } from '../calendar/CalendarHome.tsx';
+import { CalendarProvider, useCalendar } from '../calendar/CalendarContext.tsx';
+import { CollectionPreview } from '../inbox/PreviewApp.tsx';
+import { ConflictDialog } from './ConflictDialog.tsx';
+import { usePullToRefresh } from './usePullToRefresh.ts';
+import './webdav.css';
+
+type Inspection = Awaited<ReturnType<typeof inspectCollection>>;
+type Plan = ReturnType<typeof destinationPlan>;
+const stores: Record<StorageProvider, JournalStore> = { webdav: nativeJournalStore('webdav'), folder: nativeJournalStore('local') };
+const otherProvider = (provider: StorageProvider): StorageProvider => provider === 'folder' ? 'webdav' : 'folder';
+/** A transport bound to the collection of the saved lists: requests fail if the active connection is another one. */
+async function transportFor(provider: StorageProvider, store: JournalStore) {
+  const account = (await store.read())?.webdav?.account;
+  if (!account) throw new Error('The saved collection could not be opened.');
+  return provider === 'folder' ? folderTransport(undefined, account) : davTransport(false, account);
+}
+const plainAccount = ({ endpoint, username }: DavAccount): DavAccount => ({ endpoint, username });
+
+function message(error: unknown) {
+  return error instanceof Error ? error.message : 'The WebDAV connection could not be opened.';
+}
+
+/** Opens the collection from the storage chosen on this device, and asks for the choice on first launch. */
+export function StorageApp() {
+  const [state, setState] = useState<{ mode: StorageProvider | null; setup?: { provider: StorageProvider; source?: CollectionCopy } }>();
+  const [problem, setProblem] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([readStorageMode(), stores.webdav.read()]).then(([mode, webdav]) => {
+      if (!active) return;
+      // Installs from before the storage choice already use WebDAV.
+      const current = mode ?? (webdav ? 'webdav' : null);
+      if (!mode && current) void writeStorageMode(current).catch(() => undefined);
+      setState({ mode: current });
+    }).catch((failure) => { if (active) setProblem(message(failure)); });
+    return () => { active = false; };
+  }, []);
+
+  async function switchStorage(journal: JournalDocument) {
+    const mode = state!.mode!;
+    const target = otherProvider(mode);
+    // Storage used before on this device opens with its own lists; nothing is copied or merged.
+    if (await stores[target].read()) {
+      await writeStorageMode(target);
+      setState({ mode: target });
+    } else setState({ mode, setup: { provider: target, source: copyOf(journal) } });
+  }
+
+  if (!state) return (
+    <main className="shell">
+      <BrandHeading />
+      {problem ? <><p className="error" role="alert">{problem}</p>
+        <button className="primary" onClick={() => window.location.reload()}>Retry</button></>
+        : <p role="status">Opening collection…</p>}
+    </main>
+  );
+  if (state.setup) {
+    const { provider, source } = state.setup;
+    return <WebDavApp key={`setup-${provider}`} provider={provider} source={source}
+      onLeave={() => setState({ mode: state.mode })}
+      onReady={() => {
+        setState({ mode: provider });
+        return writeStorageMode(provider);
+      }} />;
+  }
+  if (!state.mode) return <StorageChoice choose={(provider) => setState({ mode: null, setup: { provider } })} />;
+  return <WebDavApp key={state.mode} provider={state.mode} onSwitch={switchStorage} />;
+}
+
+function StorageChoice({ choose }: { choose: (provider: StorageProvider) => void }) {
+  return (
+    <main className="shell">
+      <BrandHeading />
+      <section className="editor storage-choice" aria-labelledby="storage-choice">
+        <h1 id="storage-choice">Where should PlainDo keep your lists?</h1>
+        <ul className="storage-options">
+          <li><button type="button" className="storage-option" onClick={() => choose('folder')}>
+            <FolderOpen aria-hidden size={24} />
+            <span><strong>A folder on this device</strong>
+              <small>Plain text files in a folder you choose. No account needed, and other apps can use the same files.</small></span>
+            <ChevronRight aria-hidden size={18} />
+          </button></li>
+          <li><button type="button" className="storage-option" onClick={() => choose('webdav')}>
+            <Server aria-hidden size={24} />
+            <span><strong>A WebDAV server</strong>
+              <small>The same lists on all your devices, through a server such as Nextcloud.</small></span>
+            <ChevronRight aria-hidden size={18} />
+          </button></li>
+        </ul>
+        <p className="storage-hint">You can change this later in Settings.</p>
+      </section>
+    </main>
+  );
+}
+
+export function WebDavApp({ provider = 'webdav', source, onLeave, onReady, onSwitch }: {
+  provider?: StorageProvider;
+  /** Lists to copy when the chosen destination has none (switching storage). */
+  source?: CollectionCopy;
+  onLeave?: () => void;
+  onReady?: () => Promise<void> | void;
+  onSwitch?: (journal: JournalDocument) => Promise<void>;
+}) {
+  const store = stores[provider];
+  const folder = provider === 'folder';
+  const [journal, setJournal] = useState<JournalDocument | null>();
+  const [account, setAccount] = useState<DavAccount | null>(null);
+  const [showSetup, setShowSetup] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const [problem, setProblem] = useState('');
+  const savedAccount = journal?.webdav?.account;
+  // Linked files and checklists: WebDAV needs a connection to reach them; the device folder is always at hand.
+  const attachments = useMemo(() => savedAccount ? davAttachments(savedAccount, !!account, folder) : undefined, [folder, savedAccount, account]);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.allSettled([store.read(), folder ? savedFolder() : savedDavAccount()]).then(([local, saved]) => {
+      if (!active) return;
+      if (local.status === 'rejected') {
+        setProblem(message(local.reason));
+        return;
+      }
+      setJournal(local.value);
+      if (saved.status === 'fulfilled' && local.value?.webdav && saved.value &&
+        sameAccount(local.value.webdav.account, saved.value)) setAccount(saved.value);
+      if (saved.status === 'rejected') setProblem(message(saved.reason));
+    });
+    return () => { active = false; };
+  }, [store, folder]);
+
+  if (journal === undefined) return (
+    <main className="shell">
+      <BrandHeading />
+      {problem ? <><p className="error" role="alert">{problem}</p>
+        <button className="primary" onClick={() => window.location.reload()}>Retry</button></>
+        : <p role="status">Opening collection…</p>}
+    </main>
+  );
+  const connected = (next: JournalDocument, saved: DavAccount) => {
+    setProblem(''); setAccount(saved); setJournal(next); setShowSetup(false); setSwitching(false);
+    void Promise.resolve(onReady?.()).catch((failure) => setProblem(message(failure)));
+  };
+  const cancel = journal ? () => { setShowSetup(false); setSwitching(false); } : onLeave;
+  const stored = (next: JournalDocument) => { setAccount(null); setJournal(next); };
+  if (!journal || showSetup || switching) return folder
+    ? <FolderSetup store={store} journal={switching ? null : journal} replace={switching} source={journal ? undefined : source}
+      initialError={switching ? '' : problem} onCancel={cancel} onConnect={connected} onStored={stored} />
+    : <ConnectionForm store={store} journal={switching ? null : journal} replace={switching} source={journal ? undefined : source}
+      initialError={switching ? '' : problem} onCancel={cancel} onConnect={connected} onStored={stored} />;
+
+  return <CalendarProvider><CollectionPreview initial={journal} store={store} storage={provider} attachments={attachments} checklists={attachments}
+    calendar={<CalendarHome />} calendarSettings={<CalendarHome settings />} syncPanel={(current, receive, surface) => (
+    <SyncPanel provider={provider} journal={current} store={store} connected={!!account} surface={surface} receive={receive} attachments={attachments}
+      initialError={problem}
+      connect={() => { setJournal(current); setShowSetup(true); }}
+      switchCollection={() => { setJournal(current); setSwitching(true); }}
+      switchStorage={onSwitch && (() => onSwitch(current))}
+      disconnect={() => { setAccount(null); setProblem(''); }} />
+  )} /></CalendarProvider>;
+}
+
+/** Explains what choosing a destination does before anything is written. */
+function DestinationConfirmation({ name, plan, inspection, busy, confirm, back }: {
+  name: string; plan: Plan; inspection: Inspection; busy: boolean; confirm: () => void; back: () => void;
+}) {
+  const missing = inspection.missing.length;
+  return (
+    <div className="folder-navigation-header webdav-folder-confirmation" aria-busy={busy}>
+      <p className="webdav-confirmation-path">
+        <Folder aria-hidden size={20} /> <span>{name}</span>
+      </p>
+      {plan === 'copy' && <p>This folder has no lists yet. PlainDo will copy your current lists, views and contexts here.</p>}
+      {plan === 'open' && <p>This folder already has lists. PlainDo will open them as they are. Nothing is merged, and your current lists stay saved on this device.</p>}
+      {plan !== 'copy' && missing > 0 && <details>
+        <summary>{missing === 1 ? '1 missing file' : `${missing} missing files`}</summary>
+        <ul>{inspection.missing.map((file) => <li key={file}><code>{file}</code></li>)}</ul>
+      </details>}
+      <div className="webdav-folder-actions">
+        <button type="button" className="primary" disabled={busy} onClick={confirm}>
+          {plan === 'copy' ? busy ? 'Copying lists…' : 'Copy lists here'
+            : plan === 'open' ? busy ? 'Opening lists…' : 'Open these lists'
+            : busy ? 'Creating files…' : 'Create missing files'}
+        </button>
+        <button type="button" className="text-button" disabled={busy} onClick={back}>Back</button>
+      </div>
+    </div>
+  );
+}
+
+/** Opens or creates a collection in destination storage, copying the source lists when it is empty. */
+async function openDestination(store: JournalStore, account: DavAccount, transport: ReturnType<typeof davTransport>,
+  inspection: Inspection, plan: Plan, source: CollectionCopy | undefined, replace: boolean) {
+  const files = plan === 'copy' ? await copyCollection(transport, inspection, source!) : await initializeCollection(transport, inspection, true);
+  const journal = await openDavJournal(store, plainAccount(account), files, replace);
+  return plan === 'copy' ? queueCopiedSettings(store, journal, source!) : journal;
+}
+
+function FolderSetup({ store, journal, replace = false, source, initialError, onCancel, onConnect, onStored }: {
+  store: JournalStore;
+  journal: JournalDocument | null;
+  replace?: boolean;
+  source?: CollectionCopy;
+  initialError: string;
+  onCancel?: () => void;
+  onConnect: (journal: JournalDocument, account: DavAccount) => void;
+  /** The new collection's lists were saved on this device but its connection was not: they belong together now. */
+  onStored: (journal: JournalDocument) => void;
+}) {
+  const existing = journal?.webdav?.account;
+  const [error, setError] = useState(initialError);
+  const [busy, setBusy] = useState(false);
+  const [confirmation, setConfirmation] = useState<{ account: DavAccount; inspection: Inspection; plan: Plan }>();
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => heading.current?.focus(), [confirmation]);
+  useEffect(() => {
+    window.plainDoBack = () => {
+      if (busy) return true;
+      if (confirmation) { setConfirmation(undefined); return true; }
+      if (onCancel) { onCancel(); return true; }
+      return false;
+    };
+    return () => { delete window.plainDoBack; };
+  }, [busy, confirmation, onCancel]);
+
+  async function finish(account: DavAccount, next: JournalDocument) {
+    let saved: DavAccount;
+    try { saved = plainAccount(await saveFolder(account.endpoint)); }
+    catch (failure) {
+      // The new lists are already on this device: show them, not connected, instead of the previous collection.
+      if (next !== journal) onStored(next);
+      throw failure;
+    }
+    if (next !== journal) {
+      // Checklists retries provisioning if the optional template could not be written during setup.
+      await ensureWeeklyReviewTemplate(davAttachments(saved, true, true)).catch(() => undefined);
+    }
+    onConnect(next, saved);
+  }
+
+  async function choose() {
+    setBusy(true);
+    setError('');
+    try {
+      const picked = await pickFolder();
+      if (!picked) return;
+      if (existing) {
+        if (!sameAccount(existing, plainAccount(picked))) throw new Error(`Choose the same folder as before: ${folderName(existing)}.`);
+        await finish(picked, journal!);
+        return;
+      }
+      const inspection = await inspectCollection(folderTransport(picked.endpoint));
+      const plan = destinationPlan(inspection, source);
+      if (inspection.missing.length || (source && plan !== 'empty')) setConfirmation({ account: picked, inspection, plan });
+      else await finish(picked, await openDestination(store, picked, folderTransport(picked.endpoint), inspection, plan, source, replace));
+    } catch (failure) { setError(message(failure)); }
+    finally { setBusy(false); }
+  }
+
+  async function confirm() {
+    if (!confirmation) return;
+    const { account, inspection, plan } = confirmation;
+    setBusy(true);
+    setError('');
+    try { await finish(account, await openDestination(store, account, folderTransport(account.endpoint), inspection, plan, source, replace)); }
+    catch (failure) {
+      setConfirmation(undefined);
+      setError(message(failure));
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <main className="shell">
+      <BrandHeading />
+      <section className="editor" aria-labelledby="folder-setup">
+        <h1 id="folder-setup" ref={heading} tabIndex={-1}>{existing ? 'Allow access to your folder' : confirmation ? 'Set up this folder' : 'Choose a folder for your lists'}</h1>
+        {error && <p className="error" role="alert">{error}</p>}
+        {confirmation ? <DestinationConfirmation name={folderName(confirmation.account)} plan={confirmation.plan}
+          inspection={confirmation.inspection} busy={busy} confirm={() => void confirm()} back={() => { setError(''); setConfirmation(undefined); }} />
+          : <>
+            <p>{existing
+              ? `PlainDo can no longer open ${folderName(existing)}. Choose the same folder again to keep using it.`
+              : 'PlainDo keeps the nine GTD.txt lists as plain text files in the folder you choose. Choose an empty folder to start, or a folder that already has your lists.'}</p>
+            <button className="primary" type="button" disabled={busy} onClick={() => void choose()}>{busy ? 'Checking folder…' : 'Choose folder'}</button>
+          </>}
+        {onCancel && !confirmation && <button className="text-button" type="button" disabled={busy} onClick={onCancel}>
+          {journal || replace ? 'Back to your lists' : 'Back'}</button>}
+      </section>
+    </main>
+  );
+}
+
+function ConnectionForm({ store, journal, replace = false, source, initialError, onCancel, onConnect, onStored }: {
+  store: JournalStore;
+  journal: JournalDocument | null;
+  replace?: boolean;
+  source?: CollectionCopy;
+  initialError: string;
+  onCancel?: () => void;
+  onConnect: (journal: JournalDocument, account: DavAccount) => void;
+  /** The new collection's lists were saved on this device but its connection was not: they belong together now. */
+  onStored: (journal: JournalDocument) => void;
+}) {
+  const existing = journal?.webdav?.account;
+  const [error, setError] = useState<{ text: string; field?: 'password' | 'credentials' } | null>(
+    initialError ? { text: initialError } : null,
+  );
+  const [busy, setBusy] = useState(false);
+  const [confirmation, setConfirmation] = useState<{ account: DavAccount; inspection: Inspection; plan: Plan }>();
+  const [browse, setBrowse] = useState<{ path: string; folders: string[] }>();
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const folderAction = useRef<HTMLButtonElement>(null);
+  const folderLocation = useRef<HTMLParagraphElement>(null);
+  const folderPath = browse?.path;
+  const parentPath = browse?.path.split('/').slice(0, -1).join('/') ?? '';
+  const credentialsError = error?.field === 'credentials';
+  const authErrorId = error?.field ? 'webdav-password-error' : undefined;
+
+  useEffect(() => {
+    if (folderPath !== undefined) folderLocation.current?.focus();
+  }, [folderPath]);
+
+  useEffect(() => {
+    window.plainDoBack = () => {
+      if (busy) return true;
+      if (confirmation || browse) { goBack(); return true; }
+      if (onCancel) { onCancel(); return true; }
+      return false;
+    };
+    return () => { delete window.plainDoBack; };
+  }, [busy, confirmation, browse, parentPath, creatingFolder, onCancel]);
+
+  function goBack() {
+    setError(null);
+    if (confirmation) setConfirmation(undefined);
+    else if (creatingFolder) {
+      setCreatingFolder(false);
+      requestAnimationFrame(() => folderAction.current?.focus());
+    } else if (browse?.path) void browseFolder(parentPath);
+    else setBrowse(undefined);
+  }
+
+  async function loadFolders(path: string) {
+    const response = await browseDavFolders(path);
+    requireSuccess(response);
+    if (response.status !== 207 || !response.folders) throw new Error('The server did not return a list of WebDAV folders.');
+    setBrowse({ path, folders: response.folders });
+  }
+
+  async function browseFolder(path: string) {
+    setBusy(true);
+    setError(null);
+    try { await loadFolders(path); }
+    catch (failure) { setError({ text: message(failure) }); }
+    finally { setBusy(false); }
+  }
+
+  async function createFolder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!browse || busy) return;
+    const name = String(new FormData(event.currentTarget).get('folderName') ?? '').trim();
+    if (!name || name === '.' || name === '..' || name.includes('/') || name.includes('\\')) {
+      setError({ text: 'Enter a single folder name without slashes.' });
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await createDavFolder(browse.path, name);
+      if (response.status === 405 || response.status === 412) {
+        await loadFolders(browse.path).catch(() => undefined);
+        throw new Error('This name is already in use or the server does not allow creating a folder here.');
+      }
+      if (response.status === 403) throw new Error('You do not have permission to create a folder here.');
+      requireSuccess(response);
+      if (![200, 201, 204].includes(response.status)) throw new Error('The server did not confirm the new folder.');
+      setBrowse({ path: response.path, folders: [] });
+      setCreatingFolder(false);
+    } catch (failure) { setError({ text: message(failure) }); }
+    finally { setBusy(false); }
+  }
+
+  async function chooseFolder() {
+    if (!browse) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const account = await selectDavFolder(browse.path);
+      const inspection = await inspectCollection(davTransport(true));
+      const plan = destinationPlan(inspection, source);
+      if (inspection.missing.length || (source && plan !== 'empty')) setConfirmation({ account, inspection, plan });
+      else await connect(account, inspection, plan);
+    } catch (failure) { setError({ text: message(failure) }); }
+    finally { setBusy(false); }
+  }
+
+  async function connect(account: DavAccount, inspection?: Inspection, plan: Plan = 'empty') {
+    const next = journal ?? await openDestination(store, account, davTransport(true), inspection!, plan, source, replace);
+    let saved: DavAccount;
+    try { saved = await saveDavAccount(); }
+    catch (failure) {
+      // The new lists are already on this device: show them, not connected, instead of the previous collection.
+      if (!journal) onStored(next);
+      throw failure;
+    }
+    onConnect(next, saved);
+    if (!journal) void ensureWeeklyReviewTemplate(davAttachments(saved, true)).catch(() => undefined);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const value = (name: string) => String(fields.get(name) ?? '');
+    setBusy(true);
+    setError(null);
+    try {
+      const account = await prepareDavAccount({
+        url: value('url'), folder: '', username: value('username'), password: value('password'),
+      });
+      if (existing && !sameAccount(account, existing)) throw new Error('Connect to the collection already saved on this device.');
+      if (journal) {
+        const response = await davTransport(true)({ method: 'PROPFIND' });
+        requireSuccess(response);
+        if (response.status !== 207 || !response.collection) throw new Error('The selected URL is not a WebDAV collection.');
+        await connect(account);
+      } else await loadFolders('');
+      (form.elements.namedItem('password') as HTMLInputElement).value = '';
+    } catch (failure) {
+      if (existing && failure instanceof DavError && failure.status === 401) {
+        setError({ text: 'Check your WebDAV password and try again.', field: 'password' });
+      } else if (failure instanceof DavError && failure.status === 401) {
+        setError({ text: message(failure), field: 'credentials' });
+      } else {
+        setError({ text: message(failure) });
+      }
+    } finally { setBusy(false); }
+  }
+
+  async function confirm() {
+    if (!confirmation) return;
+    setBusy(true);
+    setError(null);
+    try { await connect(confirmation.account, confirmation.inspection, confirmation.plan); }
+    catch (failure) {
+      setConfirmation(undefined);
+      setError({ text: message(failure) });
+    }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <main className="shell">
+      <BrandHeading />
+      <section className="editor" aria-labelledby="webdav-connect">
+        <h1 id="webdav-connect">{existing ? 'Reconnect to WebDAV' : creatingFolder ? 'New folder' : confirmation ? 'Set up this folder' : browse ? 'Choose a WebDAV folder' : 'Connect a WebDAV collection'}</h1>
+        {error && !error.field && !creatingFolder && <p className="error" role="alert">{error.text}</p>}
+        {confirmation ? (
+          <DestinationConfirmation name={folderPath || 'Starting folder'} plan={confirmation.plan} inspection={confirmation.inspection}
+            busy={busy} confirm={() => void confirm()} back={goBack} />
+        ) : browse && (
+          <div className="webdav-folders" aria-busy={busy}>
+            {creatingFolder ? (
+              <form className="editor" onSubmit={(event) => void createFolder(event)}>
+                <p className="destination">{browse.path || 'Starting folder'}</p>
+                <label>Folder name<input name="folderName" required autoFocus readOnly={busy}
+                  aria-describedby={error ? 'webdav-folder-error' : undefined}
+                  onChange={() => { if (error) setError(null); }} /></label>
+                {error && <p id="webdav-folder-error" className="error" role="alert">{error.text}</p>}
+                <div className="webdav-folder-actions">
+                  <button className="primary" type="submit" disabled={busy}>{busy ? 'Creating folder…' : 'Create folder'}</button>
+                  <button className="text-button" type="button" disabled={busy} onClick={goBack}>Cancel</button>
+                </div>
+              </form>
+            ) : <>
+              <div className="folder-navigation-header">
+                <FolderLocation path={browse.path || 'Starting folder'} canGoUp={!!browse.path}
+                  busy={busy} onBack={goBack} locationRef={folderLocation} />
+                <div className="webdav-folder-actions">
+                  <button type="button" className="primary" disabled={busy} onClick={() => void chooseFolder()}>Use this folder</button>
+                  <button type="button" className="text-button" ref={folderAction} disabled={busy}
+                    onClick={() => { setError(null); setCreatingFolder(true); }}>New folder</button>
+                </div>
+                {busy && <p className="webdav-folder-status" role="status">Checking WebDAV…</p>}
+              </div>
+              {browse.folders.length > 0 ? <ul className="records">
+                {browse.folders.map((path) => <li key={path}>
+                  <FolderEntryButton directory name={path.slice(path.lastIndexOf('/') + 1)}
+                    busy={busy} onClick={() => void browseFolder(path)} />
+                </li>)}
+              </ul> : <p className="empty">No subfolders.</p>}
+            </>}
+          </div>
+        )}
+        <div className="webdav-credentials" hidden={!!browse}>
+          <form className="editor" onSubmit={(event) => void submit(event)}>
+            <label>WebDAV URL<input name="url" type="url" placeholder="https://example.com/webdav/" defaultValue={existing?.endpoint} readOnly={!!existing} required /></label>
+            <label>Username
+              <input name="username" autoComplete="username" autoCapitalize="none" defaultValue={existing?.username} readOnly={!!existing} required
+                aria-invalid={credentialsError || undefined}
+                aria-describedby={credentialsError ? authErrorId : undefined}
+                onChange={() => { if (credentialsError) setError(null); }} />
+            </label>
+            <label>Password
+              <input name="password" type="password" autoComplete="current-password" required
+                aria-invalid={!!authErrorId || undefined}
+                aria-describedby={authErrorId}
+                onChange={() => { if (authErrorId) setError(null); }} />
+            </label>
+            {error?.field && <p id={authErrorId} className="error" role="alert">{error.text}</p>}
+            <button className="primary" type="submit" disabled={busy}>{busy ? 'Checking connection…' : existing ? 'Connect' : 'Browse folders'}</button>
+          </form>
+        </div>
+        {onCancel && <button className="text-button" type="button" disabled={busy} onClick={onCancel}>{journal || replace ? 'Back to collection' : 'Back'}</button>}
+      </section>
+    </main>
+  );
+}
+
+function SyncPanel({ provider, journal, surface, connected, store, receive, connect, switchCollection, switchStorage, disconnect, initialError, attachments }: {
+  provider: StorageProvider;
+  journal: JournalDocument;
+  surface: 'home' | 'list' | 'views' | 'settings' | null;
+  connected: boolean;
+  store: JournalStore;
+  receive: (journal: JournalDocument) => void;
+  connect: () => void;
+  switchCollection: () => void;
+  switchStorage?: () => Promise<void>;
+  disconnect: () => void;
+  initialError: string;
+  attachments?: AttachmentService;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [viewsProblem, setViewsProblem] = useState('');
+  const [contextsProblem, setContextsProblem] = useState('');
+  const [filesProblem, setFilesProblem] = useState('');
+  const [transferProblem, setTransferProblem] = useState('');
+  const [confirmSwitch, setConfirmSwitch] = useState(false);
+  const [confirmStorage, setConfirmStorage] = useState(false);
+  const [storageProblem, setStorageProblem] = useState('');
+  const folder = provider === 'folder';
+  const place = folder ? 'the folder' : 'WebDAV';
+  const reconnectLabel = folder ? 'Allow access' : 'Reconnect';
+  // A device folder has no server: "sync" there means saving to the folder and reading changes other apps made.
+  const syncLabel = folder ? 'Refresh from folder' : 'Sync now';
+  const shortSyncLabel = folder ? 'Refresh' : 'Sync now';
+  const syncingLabel = folder ? 'Refreshing…' : 'Syncing…';
+  const switchLabel = folder ? 'Choose a different folder' : 'Use a different collection';
+  const [needsCredentials, setNeedsCredentials] = useState(false);
+  const running = useRef(false);
+  const reconnectPending = useRef(false);
+  const [lastRefresh, setLastRefresh] = useState<{ account: DavAccount; at: string }>();
+  const run = useRef<() => void>(() => {});
+  const [review, setReview] = useState<ConflictReview>();
+  const [reviewError, setReviewError] = useState('');
+  const reviewing = useRef(false);
+  const reviewTrigger = useRef<HTMLButtonElement>(null);
+  const calendar = useCalendar();
+  const activeTransfers = journal.calendarTransfers?.length ?? 0;
+  const transferKey = journal.calendarTransfers?.map((job) => job.id).join(',') ?? '';
+  const transferWake = useRef<{ key: string; revision?: string; cache: unknown } | undefined>(undefined);
+  const calendarRevision = calendar?.account?.revision;
+  const calendarCache = calendar?.sync.cache;
+  const pendingViews = viewsPending(journal);
+  const pendingContexts = (journal.contexts?.pending.length ?? 0) + (journal.contexts?.removed?.length ?? 0);
+  const pendingFiles = journal.uploads?.length ?? 0;
+  const uploadDestinations = journal.uploads?.filter(({ state }) => state !== 'collision').map(({ id, path }) => [id, path]) ?? [];
+  const lastRecordEdit = journal.pending.at(-1)?.revision;
+  const latestEdit = lastRecordEdit !== undefined || pendingViews || pendingContexts || uploadDestinations.length
+    ? JSON.stringify([lastRecordEdit, pendingViews ? journal.views?.items : undefined, journal.contexts?.pending, journal.contexts?.removed, uploadDestinations]) : undefined;
+  const observedEdit = useRef(latestEdit);
+  const calendarSide = (transfer: CalendarTransfer) => {
+    const side = calendar?.sourceFor(transfer.event.calendar);
+    const account = side?.account;
+    if (!account) return undefined;
+    const cache = calendarCacheStore(account);
+    return {
+      account, transport: calendarEventTransport(account),
+      readCache: cache.read, refresh: side.sync.sync,
+      storeReceipt: (url: string, remote: Parameters<typeof cacheTransferReceipt>[2]) => cacheTransferReceipt(cache, url, remote),
+      serialize: (task: () => Promise<void>) => withCalendarCache(account, task),
+    };
+  };
+  const syncLists = (transport: DavTransport) => syncCollection(
+    store, transport, receive, (current, operations) => verifyCalendarDestinations(current, operations, calendarSide, transport),
+    (at) => setLastRefresh({ account: journal.webdav!.account, at }),
+  );
+  run.current = () => {
+    if (running.current || reviewing.current || !connected || needsCredentials) return;
+    reconnectPending.current = false;
+    running.current = true;
+    setBusy(true);
+    setProblem('');
+    void (async () => {
+      const transport = await transportFor(provider, store);
+      try {
+        if (attachments && pendingFiles) {
+          await checkCollectionPresent(store, transport);
+          await syncAttachmentUploads(store, attachments, receive);
+        }
+        setFilesProblem('');
+      } catch (failure) { setFilesProblem(message(failure)); }
+      let verificationProblem = '';
+      try { await syncLists(transport); }
+      catch (failure) {
+        if (!(failure instanceof WriteVerificationError)) throw failure;
+        if (failure.cause instanceof DavError && failure.cause.status === 401) throw failure.cause;
+        verificationProblem = failure.message;
+      }
+      const failures = await syncCalendarTransfers(store, transport, calendarSide, receive);
+      setTransferProblem([...new Set([verificationProblem, ...failures].filter(Boolean))].join(' '));
+      try {
+        const next = await syncCustomViews(store, transport);
+        if (next) receive(next);
+        setViewsProblem('');
+      } catch (failure) {
+        if (failure instanceof DavError && failure.status === 401) throw failure;
+        setViewsProblem(message(failure));
+      }
+      try {
+        const next = await syncContexts(store, transport);
+        if (next) receive(next);
+        setContextsProblem('');
+      } catch (failure) {
+        if (failure instanceof DavError && failure.status === 401) throw failure;
+        setContextsProblem(message(failure));
+      }
+    })().catch((failure) => {
+      if (failure instanceof DavError && failure.status === 401) setNeedsCredentials(true);
+      // A folder answers 403 when Android no longer allows access to it.
+      if (folder && failure instanceof DavError && failure.status === 403) {
+        setNeedsCredentials(true);
+        setProblem('PlainDo can no longer open the folder. Allow access to it again.');
+        return;
+      }
+      setProblem(message(failure));
+    }).finally(() => {
+      running.current = false;
+      setBusy(false);
+    });
+  };
+
+  const canRefresh = !!surface && connected && !needsCredentials && !busy;
+  const { marker, gesture } = usePullToRefresh(canRefresh, surface, () => run.current());
+
+  useEffect(() => {
+    if (!connected) return;
+    const start = () => { if (document.visibilityState !== 'hidden') run.current(); };
+    const online = () => {
+      if (running.current || reviewing.current) reconnectPending.current = true;
+      else start();
+    };
+    start();
+    window.addEventListener('focus', start);
+    window.addEventListener('online', online);
+    document.addEventListener('visibilitychange', start);
+    // BF-45: see changes from other devices while the app stays open, and retry after a failed sync.
+    const timer = window.setInterval(start, 60_000);
+    return () => {
+      window.removeEventListener('focus', start);
+      window.removeEventListener('online', online);
+      document.removeEventListener('visibilitychange', start);
+      window.clearInterval(timer);
+    };
+  }, [connected]);
+
+  useEffect(() => {
+    if (reconnectPending.current && connected && !needsCredentials && !busy && !review &&
+      document.visibilityState !== 'hidden') run.current();
+  }, [busy, connected, needsCredentials, review]);
+
+  useEffect(() => {
+    if (!connected || latestEdit === observedEdit.current) return;
+    if (latestEdit === undefined) {
+      observedEdit.current = latestEdit;
+      return;
+    }
+    if (busy) return;
+    const timeout = window.setTimeout(() => {
+      observedEdit.current = latestEdit;
+      run.current();
+    }, 250);
+    return () => window.clearTimeout(timeout);
+  }, [busy, connected, latestEdit]);
+
+  useEffect(() => {
+    if (!activeTransfers || !connected || busy) return;
+    const previous = transferWake.current;
+    if (previous?.key === transferKey && previous.revision === calendarRevision && previous.cache === calendarCache) return;
+    const timer = window.setTimeout(() => {
+      transferWake.current = { key: transferKey, revision: calendarRevision, cache: calendarCache };
+      run.current();
+    }, 850);
+    return () => window.clearTimeout(timer);
+  }, [activeTransfers, busy, calendarCache, calendarRevision, connected, transferKey]);
+
+  async function stopTransfer(id: string) {
+    if (running.current || reviewing.current) return;
+    running.current = true;
+    setBusy(true);
+    try {
+      const current = await store.read();
+      const transfer = current?.calendarTransfers?.find((item) => item.id === id);
+      if (!current || !transfer || (transfer.direction === 'to-calendar' && transfer.removal !== undefined)) {
+        throw new Error('The transfer changed. Sync and try again.');
+      }
+      const { account, event } = transfer;
+      const release = pauseCalendarWrite(account, event.url);
+      try {
+        await withCalendarCache(account, async () => {
+          const latest = await store.read();
+          const active = latest?.calendarTransfers?.find((item) => item.id === id);
+          if (!latest || !active || (active.direction === 'to-calendar' && active.removal !== undefined)) {
+            throw new Error('The transfer changed. Sync and try again.');
+          }
+          if (transfer.direction === 'to-calendar') {
+            await cancelQueuedTransferCreate(calendarCacheStore(account), event.url, event.calendar, event.data);
+          }
+          const result = await store.compareAndWrite(latest.revision, advanceJournal(latest, {
+            calendarTransfers: latest.calendarTransfers?.filter((item) => item.id !== id),
+          }));
+          if (result.current) receive(result.current);
+          if (!result.saved) throw new Error('The collection changed. Try again.');
+        });
+      } finally { release(); }
+      calendarSide(transfer)?.refresh();
+      setTransferProblem('');
+    } catch (failure) { setTransferProblem(message(failure)); }
+    finally { running.current = false; setBusy(false); }
+  }
+
+  async function dismissNotices() {
+    const current = await store.read();
+    if (!current?.webdav?.notices?.length) return;
+    const result = await store.compareAndWrite(current.revision, advanceJournal(current, {
+      webdav: { ...current.webdav, notices: undefined },
+    }));
+    if (result.current) receive(result.current);
+  }
+
+  async function removeCredentials() {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    try { await (folder ? forgetFolder() : disconnectDavAccount()); disconnect(); setProblem(''); }
+    catch (failure) { setProblem(message(failure)); }
+    finally { running.current = false; setBusy(false); }
+  }
+
+  function closeReview() {
+    reviewing.current = false;
+    setReview(undefined);
+  }
+
+  async function beginReview() {
+    if (running.current || reviewing.current) return;
+    reviewing.current = true;
+    setBusy(true);
+    setProblem('');
+    setReviewError('');
+    try { setReview(await reviewConflict(journal, await transportFor(provider, store))); }
+    catch (failure) {
+      reviewing.current = false;
+      if (failure instanceof DavError && failure.status === 401) setNeedsCredentials(true);
+      setProblem(message(failure));
+    } finally { setBusy(false); }
+  }
+
+  async function resolve(choice: ConflictChoice) {
+    if (running.current || !review) return;
+    running.current = true;
+    setBusy(true);
+    setReviewError('');
+    let staged = false;
+    try {
+      const transport = await transportFor(provider, store);
+      const next = await saveConflictResolution(store, transport, review, choice);
+      staged = true;
+      receive(next);
+      closeReview();
+      await syncLists(transport);
+    } catch (failure) {
+      if (failure instanceof DavError && failure.status === 401) setNeedsCredentials(true);
+      if (staged) setProblem(message(failure));
+      else setReviewError(message(failure));
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  }
+
+  const { conflict, account, notices } = journal.webdav!;
+  const lastSync = lastRefresh && sameAccount(lastRefresh.account, account) ? lastRefresh.at : journal.webdav!.lastSync;
+  const pending = journal.pending.length;
+  const offline = !!problem && connectionProblemKind(problem) === 'offline';
+  const listProblem = !connected || needsCredentials ? folder ? 'Allow access to the folder again to keep saving changes.' : 'Reconnect to WebDAV to resume sync.'
+    : conflict ? folder ? 'A list changed both in the folder and on this device. Review the conflict.' : 'A WebDAV sync conflict needs review.'
+    : journal.uploads?.some(({ state }) => state === 'collision') ? folder ? 'Choose a new destination for a file on Home.' : 'Choose a new upload destination on Home.'
+    : filesProblem ? folder ? 'Some files could not be saved to the folder.' : 'Some files could not be uploaded.'
+    : problem ? offline && !folder ? 'WebDAV is offline.' : problem : '';
+  // Lists and My Views stay quiet like Home: a thin bar while syncing, words only when something needs the user (User 0, 2026-12-13).
+  const listStatus = busy ? '' : listProblem;
+  const status = busy ? syncingLabel : !connected ? folder ? 'No folder access' : 'Disconnected' : needsCredentials ? 'Sign-in required' : conflict ? 'Conflict'
+    : problem ? offline && !folder ? 'Offline' : folder ? 'Folder unavailable' : 'Sync unavailable'
+    : filesProblem ? folder ? 'File not saved' : 'File upload unavailable'
+      : viewsProblem ? folder ? 'Views not saved to folder' : 'View sync unavailable'
+      : contextsProblem ? folder ? 'Contexts not saved to folder' : 'Context sync unavailable'
+      : transferProblem ? 'Calendar transfer needs attention'
+      : pending || pendingViews || pendingContexts || pendingFiles || activeTransfers ? folder ? 'Waiting to save' : 'Pending sync'
+      : folder ? 'Up to date' : 'Synced';
+  // BF-15: a failing calendar transfer is a sync problem too.
+  const homeProblem = !connected || needsCredentials || conflict || problem || initialError || filesProblem || viewsProblem || contextsProblem ||
+    transferProblem || !!notices?.length;
+  return (
+    <>
+    <span ref={marker} data-pull-refresh={canRefresh ? '' : undefined} hidden />
+    {gesture && <div className="pull-feedback" aria-hidden="true">
+      {gesture === 'ready' ? folder ? 'Release to refresh' : 'Release to sync' : folder ? 'Pull to refresh' : 'Pull to sync'}
+    </div>}
+    {(surface === 'home' || surface === 'list' || surface === 'views') && busy && !homeProblem &&
+      <progress className="home-sync-progress" aria-label={folder ? 'Refreshing from the folder' : `Syncing ${place}`} />}
+    {!!activeTransfers && surface && <div className="notice">
+      <p role="status">{activeTransfers === 1 ? 'One calendar transfer pending.' : `${activeTransfers} calendar transfers pending.`}</p>
+      {transferProblem && <p className="error" role="alert">{transferProblem}</p>}
+      {transferProblem && journal.calendarTransfers?.map((item) => <div key={item.id} className="record-controls">
+        <span>{item.title}</span>
+        {item.direction === 'to-list' || item.removal === undefined
+          ? <button type="button" className="text-button" disabled={busy}
+            onClick={() => void stopTransfer(item.id)}>Stop transfer and keep copies</button>
+          : <small>The calendar has the event. The list item is removed at the next successful sync.</small>}
+      </div>)}
+    </div>}
+    {surface === 'list' && (
+      <div className="list-sync">
+        <p role="status">{listStatus}</p>
+        {!connected || needsCredentials ? <button className="text-button" type="button" onClick={connect}>{reconnectLabel}</button>
+          : conflict ? <button ref={reviewTrigger} className="text-button" type="button" disabled={busy}
+            onClick={() => void beginReview()}>Resolve conflict</button> : !busy && (
+          <button type="button" className="text-button" data-idle={!listProblem ? '' : undefined}
+            onClick={() => run.current()}>{shortSyncLabel}</button>
+        )}
+      </div>
+    )}
+    {surface === 'views' && <div className="list-sync">
+      <p role="status">{busy ? '' : !connected || needsCredentials ? `${reconnectLabel} from Home to ${folder ? 'save' : 'sync'} views.`
+          : viewsProblem || (problem && (folder ? 'Could not refresh from the folder.' : `Could not sync with ${place}.`))}</p>
+      {connected && !needsCredentials && !busy && <button type="button" className="text-button"
+        data-idle={!viewsProblem && !problem ? '' : undefined} onClick={() => run.current()}>{shortSyncLabel}</button>}
+    </div>}
+    {surface === 'settings' && switchStorage && <section className="settings-section storage-settings" aria-labelledby="storage-settings">
+      <h2 id="storage-settings">Storage</h2>
+      <p>{folder ? 'Your lists are kept in a folder on this device.' : 'Your lists are kept on a WebDAV server.'}</p>
+      <button className="text-button" type="button" disabled={busy} aria-expanded={confirmStorage}
+        onClick={() => { setStorageProblem(''); setConfirmStorage((value) => !value); }}>
+        {folder ? 'Switch to WebDAV' : 'Switch to a folder on this device'}</button>
+      {confirmStorage && (() => {
+        const blocker = collectionSwitchBlocker(journal);
+        return <div className="notice" role="group" aria-label="Switch storage">
+          {blocker ? <p role="alert">{blocker}</p> : <>
+            <p>Nothing is deleted. These lists stay saved here, and you can switch back at any time.
+              If the new storage has no lists yet, PlainDo copies these lists there. If it already has lists, they open as they are.</p>
+            <div className="record-controls">
+              <button className="primary" type="button" onClick={() => void switchStorage().catch((failure) => setStorageProblem(message(failure)))}>
+                Continue</button>
+              <button className="text-button" type="button" onClick={() => setConfirmStorage(false)}>Cancel</button>
+            </div>
+          </>}
+          {storageProblem && <p className="error" role="alert">{storageProblem}</p>}
+        </div>;
+      })()}
+    </section>}
+    <section className={surface === 'settings' ? 'sync-panel settings-section' : 'sync-panel'} aria-label={folder ? 'Folder' : 'WebDAV sync'}
+      hidden={surface !== 'settings' && (surface !== 'home' || !homeProblem)}>
+      {surface === 'settings' && <h2>{folder ? 'Folder' : 'WebDAV'}</h2>}
+      <div className="sync-row">
+        <span role="status">{status}{pending > 0 && ` · ${pending} pending`}</span>
+        {connected && !needsCredentials
+          ? !busy && <button className="text-button" type="button" onClick={() => run.current()}>{syncLabel}</button>
+          : <button className="text-button" type="button" onClick={connect}>{reconnectLabel}</button>}
+      </div>
+      {(problem || initialError) && <p className="error" role="alert">{problem || initialError}</p>}
+      {!!notices?.length && <div className="notice">
+        {notices.map((notice) => <p key={notice} role="alert">{notice}</p>)}
+        <button className="text-button" type="button" onClick={() => void dismissNotices().catch((failure) => setProblem(message(failure)))}>
+          Dismiss</button>
+      </div>}
+      {pendingFiles > 0 && <p role="status">{folder ? pendingFiles === 1 ? 'One file waiting to save.' : `${pendingFiles} files waiting to save.`
+        : pendingFiles === 1 ? 'One file waiting to upload.' : `${pendingFiles} files waiting to upload.`}</p>}
+      {filesProblem && <p className="error" role="alert">{filesProblem}</p>}
+      {viewsProblem && <p className="error" role="alert">{viewsProblem}</p>}
+      {contextsProblem && <p className="error" role="alert">{contextsProblem}</p>}
+      {conflict && <>
+        {surface !== 'list' && connected && !needsCredentials && <button ref={reviewTrigger} className="primary" type="button" disabled={busy}
+          onClick={() => void beginReview()}>
+          {journal.webdav?.resolution ? 'Review pending resolution' : 'Resolve conflict'}
+        </button>}
+        <details>
+          <summary>Saved versions of {conflict.file}</summary>
+          <dl className="sync-versions">
+            <dt>This device</dt><dd><pre>{conflict.local || '(empty)'}</pre></dd>
+            <dt>{folder ? 'Folder' : 'Server'}</dt><dd><pre>{conflict.server === null ? '(file missing)' : conflict.server || '(empty)'}</pre></dd>
+            <dt>Last common version</dt><dd><pre>{conflict.base || '(empty)'}</pre></dd>
+          </dl>
+        </details>
+      </>}
+      {surface === 'settings' && <details className="connection-details">
+        <summary>{folder ? 'Folder details' : 'Connection details'}</summary>
+        <div className="connection-info">
+          <p className="sync-endpoint">{folder ? folderName(account) : account.endpoint}</p>
+          {account.username && <p>Username · {account.username}</p>}
+          {lastSync && <p>{folder ? 'Last refreshed' : 'Last sync'} <time dateTime={lastSync}>{new Date(lastSync).toLocaleString()}</time></p>}
+          {connected && <div className="connection-actions">
+            {!needsCredentials && !folder && <button className="text-button" type="button" disabled={busy} onClick={connect}>Update WebDAV credentials</button>}
+            {!folder && <button className="text-button" type="button" disabled={busy} onClick={() => void removeCredentials()}>
+              Disconnect WebDAV
+            </button>}
+            <button className="text-button" type="button" disabled={busy} aria-expanded={confirmSwitch}
+              onClick={() => setConfirmSwitch((value) => !value)}>{switchLabel}</button>
+          </div>}
+          {confirmSwitch && (() => {
+            const blocker = collectionSwitchBlocker(journal);
+            return <div className="notice" role="group" aria-label={switchLabel}>
+              {blocker ? <p role="alert">{blocker}</p> : <>
+                <p>{folder
+                  ? 'This device will show the lists in the folder you choose next. Nothing changes in the current folder, and its files stay as they are.'
+                  : 'This device will show the collection you choose next. Nothing changes on the server, and the current collection stays as it is.'}</p>
+                <div className="record-controls">
+                  <button className="primary" type="button" onClick={() => { setConfirmSwitch(false); switchCollection(); }}>
+                    {folder ? 'Choose folder' : 'Choose collection'}</button>
+                  <button className="text-button" type="button" onClick={() => setConfirmSwitch(false)}>
+                    {folder ? 'Keep this folder' : 'Keep this collection'}</button>
+                </div>
+              </>}
+            </div>;
+          })()}
+        </div>
+      </details>}
+    </section>
+    {review && <ConflictDialog review={review} folder={folder} saving={busy} error={reviewError} close={closeReview}
+      trigger={reviewTrigger.current} apply={(choice) => void resolve(choice)} />}
+    </>
+  );
+}

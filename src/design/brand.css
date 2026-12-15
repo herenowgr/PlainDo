@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
+@font-face {
+  font-family: "Manrope";
+  src: url("../../brand/fonts/manrope-700.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+
+.brand-heading {
+  font-family: "Manrope", "Inter Variable", "Noto Sans", system-ui, sans-serif;
+  font-size: 1.125rem;
+  font-weight: 700;
+}

@@ -1,0 +1,40 @@
+# Build outputs and local dependencies
+node_modules/
+dist/
+.artifacts/
+coverage/
+*.apk
+*.aab
+*.apks
+
+# Local configuration and signing material
+*.local
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+*.pem
+local.properties
+key.properties
+keystore.properties
+google-services.json
+client_secret*.json
+
+# Local product and design material
+/AGENTS.md
+/APP_SPEC.md
+/BACKLOG.md
+/BUG_FIX_BACKLOG.md
+/MASTER_PROMPT.md
+/DESIGN_SYSTEM.png
+/docs/
+/brand/*
+!/brand/plaindo-favicon.svg
+!/brand/fonts/
+/brand/fonts/*
+!/brand/fonts/manrope-700.woff2
+!/brand/fonts/manrope-OFL.txt

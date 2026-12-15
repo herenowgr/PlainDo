@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import type { DavAccount, DavResponse, DavTransport } from '../sync/webdav/types.ts';
+import { invokeStoragePlugin } from './nativeStorage.ts';
+
+export type FolderAccount = DavAccount & { name?: string };
+
+const native = <T>(payload: Record<string, unknown>) =>
+  invokeStoragePlugin<T>(payload, 'The folder on this device could not be opened.');
+
+const account = (result: Partial<FolderAccount>): FolderAccount | null =>
+  result.endpoint ? { endpoint: result.endpoint, username: '', name: result.name } : null;
+
+export const savedFolder = async () => account(await native<Partial<FolderAccount>>({ action: 'folder_account' }));
+/** Opens the system folder picker. Resolves to null when the user closes it. */
+export const pickFolder = async () => account(await native<Partial<FolderAccount>>({ action: 'folder_pick' }));
+export const saveFolder = async (endpoint: string) => account(await native<Partial<FolderAccount>>({ action: 'folder_save', url: endpoint }))!;
+export const forgetFolder = () => native<void>({ action: 'folder_forget' });
+/** Reads and writes the collection folder with the same requests as WebDAV. */
+export const folderTransport = (candidate?: string, expected?: DavAccount): DavTransport =>
+  (request) => native<DavResponse>({ ...request, action: 'folder_request', url: candidate, expected: expected?.endpoint });
+
+export function folderName(folder: FolderAccount | DavAccount) {
+  if ('name' in folder && folder.name) return folder.name;
+  try {
+    const id = decodeURIComponent(folder.endpoint.split('/tree/')[1] ?? folder.endpoint);
+    return id.split(':').at(-1) || id;
+  } catch { return folder.endpoint; }
+}

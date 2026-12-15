@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <title>PlainDo</title>
+  <rect width="16" height="16" rx="3" fill="#245CAA"/>
+  <rect x="3" y="4" width="2" height="2" rx="1" fill="#8DBAFF"/>
+  <path d="M6 4h7v2H6z M6 7h7v2H6z M6 10h5v2H6z M3 7h2v2H3z M3 10h2v2H3z" fill="#FFFFFF"/>
+</svg>

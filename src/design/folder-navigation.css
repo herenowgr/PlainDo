@@ -1,0 +1,16 @@
+/* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
+.folder-navigation-header {
+  display: grid;
+  gap: 8px;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.folder-location { display: flex; align-items: center; gap: 4px; }
+.folder-location > button { flex: none; min-width: 48px; }
+.folder-location p { min-width: 0; margin: 0; overflow-wrap: anywhere; font-weight: 550; }
+.folder-entry span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.folder-entry-status { display: block; color: var(--muted); }
+.folder-entry[aria-disabled="true"] { cursor: default; }
+.folder-entry svg { flex: none; }

@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { isCustomViews } from '../../core/rules/views.ts';
+import type { CustomView } from '../../core/rules/views.ts';
+import { advanceJournal } from '../../repository/localJournal.ts';
+import type { JournalDocument, JournalStore } from '../../repository/localJournal.ts';
+import { fetchFile, requireSuccess } from './client.ts';
+import { customViewsPath } from './types.ts';
+import type { DavTransport } from './types.ts';
+
+const empty: CustomView[] = [];
+
+function equal(left: unknown, right: unknown) {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function mergeFields<T extends object>(before: T, local: T, remote: T): T {
+  const keys = [...new Set([...Object.keys(before), ...Object.keys(local), ...Object.keys(remote)])] as (keyof T)[];
+  return Object.fromEntries(keys.map((key) => [key, equal(before[key], local[key]) ? remote[key] : local[key]])) as T;
+}
+
+export function viewsPending(journal: JournalDocument) {
+  return !!journal.views && !equal(journal.views.base, journal.views.items);
+}
+
+function mergeViews(base: CustomView[], local: CustomView[], remote: CustomView[]) {
+  if (equal(base, local)) return remote;
+  if (equal(base, remote)) return local;
+
+  const before = new Map(base.map((view) => [view.id, view]));
+  const device = new Map(local.map((view) => [view.id, view]));
+  const server = new Map(remote.map((view) => [view.id, view]));
+  const shared = (views: CustomView[]) => views.map(({ id }) => id).filter((id) => before.has(id) && device.has(id));
+  const ordered = equal(shared(base), shared(local)) ? [...server.keys(), ...device.keys()] : [...device.keys(), ...server.keys()];
+
+  return [...new Set(ordered)].flatMap((id) => {
+    const original = before.get(id);
+    const localView = device.get(id);
+    const remoteView = server.get(id);
+    const result = original && localView && remoteView ? {
+      ...mergeFields(original, localView, remoteView),
+      filters: mergeFields(original.filters, localView.filters, remoteView.filters),
+    } : equal(original, localView) ? remoteView : equal(original, remoteView) ? localView : localView ?? remoteView;
+    return result ? [result] : [];
+  });
+}
+
+function readViews(text: string): CustomView[] {
+  let document: { version?: unknown; views?: unknown } | undefined;
+  try { document = JSON.parse(text); }
+  catch { /* Leave invalid remote settings available for recovery. */ }
+  if (document?.version !== 1 || !isCustomViews(document.views)) {
+    throw new Error('The saved views on WebDAV could not be read. Local views are still available.');
+  }
+  return document.views;
+}
+
+export async function syncCustomViews(store: JournalStore, transport: DavTransport) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const snapshot = await store.read();
+    if (!snapshot?.webdav) return snapshot;
+    const local = snapshot.views?.items ?? empty;
+    const base = snapshot.views?.base ?? empty;
+    const resource = await fetchFile(transport, customViewsPath);
+    const remote = resource ? readViews(resource.text) : empty;
+    const merged = mergeViews(base, local, remote);
+    if (!equal(merged, remote)) {
+      if (!resource) {
+        const directory = await transport({ method: 'MKCOL', file: '.gtd' });
+        if (directory.status !== 405) requireSuccess(directory);
+      }
+      const body = JSON.stringify({ version: 1, views: merged }, null, 2) + '\n';
+      const written = await transport(resource
+        ? { method: 'PUT', file: customViewsPath, etag: resource.etag, body }
+        : { method: 'PUT', file: customViewsPath, create: true, body });
+      if (written.status === 412 || written.status === 409) continue;
+      requireSuccess(written);
+    }
+
+    const current = await store.read();
+    if (!current) return current;
+    const items = mergeViews(local, current.views?.items ?? empty, merged);
+    if (equal(current.views?.base ?? empty, merged) && equal(current.views?.items ?? empty, items)) return current;
+    const next = advanceJournal(current, { views: { base: merged, items } });
+    const saved = await store.compareAndWrite(current.revision, next);
+    if (saved.saved) return saved.current;
+  }
+  throw new Error('Saved views changed during sync. Try again.');
+}

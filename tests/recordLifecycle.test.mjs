@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  archiveClosedRecord, canRestoreAsDuplicate, closeRecord, closureImpact,
+  deleteRecord, deletionImpact, restoreRecord,
+} from '../src/application/recordLifecycle.ts';
+import { emptyCollection, readRecords } from '../src/core/models/collection.ts';
+import { actionViews } from '../src/core/rules/nextActions.ts';
+
+const today = '2026-12-11';
+
+function item(collection, description) {
+  return readRecords(collection).find(({ record }) => record.description === description);
+}
+
+function finish(collection, description, outcome = 'completed', options = {}) {
+  return closeRecord(collection, item(collection, description), { outcome, date: today, ...options });
+}
+
+function available(collection) {
+  return actionViews(readRecords(collection), today).next.map(({ record }) => record.description);
+}
+
+test('completes and restores a prerequisite with its original ID, priority and dates', () => {
+  const collection = {
+    ...emptyCollection(),
+    'todo.txt': '(A) 2026-12-09 Buy groceries  @shop id:food custom:a:b\r\nCook dinner after:food\n',
+    'done.txt': 'x 2026-12-08 Unrelated  archive\r\n',
+  };
+  assert.deepEqual(available(collection), ['Buy groceries']);
+  const closed = finish(collection, 'Buy groceries');
+  assert.equal(closed['todo.txt'], 'Cook dinner after:food\n');
+  assert.equal(closed['done.txt'], 'x 2026-12-08 Unrelated  archive\r\nx 2026-12-11 2026-12-09 Buy groceries  @shop id:food custom:a:b pri:A\r\n');
+  assert.deepEqual(available(closed), ['Cook dinner']);
+  const restored = restoreRecord(closed, item(closed, 'Buy groceries'));
+  assert.equal(restored['todo.txt'], 'Cook dinner after:food\n(A) 2026-12-09 Buy groceries  @shop id:food custom:a:b\n');
+  assert.deepEqual(available(restored), ['Buy groceries']);
+  assert.equal(restored['done.txt'], collection['done.txt']);
+});
+
+test('cancelling a prerequisite leaves its dependent blocked and resolving Waiting For preserves its source', () => {
+  const collection = {
+    ...emptyCollection(),
+    'todo.txt': 'Buy groceries id:food\nCook dinner after:food',
+    'waitingfor.txt': '2026-12-10 Receive quote who:Anna +home',
+  };
+  const cancelled = finish(collection, 'Buy groceries', 'cancelled');
+  assert.match(cancelled['done.txt'], /id:food status:cancelled/u);
+  assert.deepEqual(available(cancelled), []);
+  assert.throws(() => finish(cancelled, 'Cook dinner'), /Cancelled prerequisite/u);
+  const resolved = finish(cancelled, 'Receive quote');
+  assert.equal(resolved['waitingfor.txt'], '');
+  assert.match(resolved['done.txt'], /x 2026-12-11 2026-12-10 Receive quote who:Anna \+home from:waitingfor/u);
+  const restored = restoreRecord(resolved, item(resolved, 'Receive quote'));
+  assert.equal(restored['waitingfor.txt'], collection['waitingfor.txt']);
+});
+
+test('requires a project prerequisite before completing its dependent action and inherited subtasks', () => {
+  const collection = {
+    ...emptyCollection(),
+    'projects.txt': 'Permit approved +permit id:permit',
+    'todo.txt': 'Build shed id:build after:permit\nCut timber parent:build',
+  };
+  assert.throws(() => finish(collection, 'Build shed', 'completed', { descendants: 'complete' }), /Blocked by “Permit approved” \(in Projects\)/u);
+  assert.throws(() => finish(collection, 'Cut timber'), /Blocked by “Permit approved” \(in Projects\)/u);
+  assert.match(finish(collection, 'Cut timber', 'cancelled')['done.txt'], /Cut timber.*status:cancelled/u);
+  const permitted = finish(collection, 'Permit approved');
+  const completed = finish(permitted, 'Build shed', 'completed', { descendants: 'complete' });
+  assert.match(completed['done.txt'], /Cut timber/u);
+  assert.equal(completed['todo.txt'], '');
+});
+
+test('bulk completion cannot close a subtask while its sibling prerequisite is still open', () => {
+  const collection = {
+    ...emptyCollection(), 'todo.txt': 'Root id:root\nStep 2 parent:root after:step3\nStep 3 parent:root id:step3',
+  };
+  const parent = item(collection, 'Root');
+  assert.equal(closureImpact(collection, parent).blockedDescendant, 'Step 2 · Blocked by “Step 3”');
+  assert.throws(() => finish(collection, 'Root', 'completed', { descendants: 'complete' }), /Step 2: Blocked by “Step 3”/u);
+  assert.equal(collection['done.txt'], '');
+  const prerequisiteDone = finish(collection, 'Step 3');
+  assert.equal(closureImpact(prerequisiteDone, item(prerequisiteDone, 'Root')).blockedDescendant, undefined);
+  assert.match(finish(prerequisiteDone, 'Root', 'completed', { descendants: 'complete' })['done.txt'], /Step 2/u);
+});
+
+test('cancelling a prerequisite says how many open records still wait for it', () => {
+  const collection = {
+    ...emptyCollection(),
+    'todo.txt': 'Buy paint id:paint\nPaint wall after:paint\nHang shelf after:wall,paint\nOther task\n',
+    'done.txt': 'x 2026-12-01 Old step after:paint\n',
+  };
+  assert.equal(closureImpact(collection, item(collection, 'Buy paint')).dependents, 2);
+  assert.equal(closureImpact(collection, item(collection, 'Other task')).dependents, 0);
+  const tree = { ...emptyCollection(), 'todo.txt': 'Root id:root\nStep id:step parent:root\nCheck after:step\nInside parent:root after:step\n' };
+  assert.equal(closureImpact(tree, item(tree, 'Root')).dependents, 1, 'subtasks cancelled together are not counted');
+});
+
+test('requires a choice for unfinished descendants and never re-closes archived children', () => {
+  const collection = {
+    ...emptyCollection(),
+    'todo.txt': 'Parent id:p\nChild id:c parent:p\nGrandchild parent:c\nCheck after:c\n',
+    'done.txt': 'x 2026-12-01 Finished child id:f parent:p\n',
+  };
+  assert.equal(closureImpact(collection, item(collection, 'Parent')).descendants, 2);
+  assert.throws(() => finish(collection, 'Parent'), /Choose how/u);
+  assert.throws(() => finish(collection, 'Parent', 'cancelled', { descendants: 'complete' }), /Choose how/u);
+  const all = finish(collection, 'Parent', 'completed', { descendants: 'complete' });
+  assert.deepEqual(available(all), ['Check']);
+  assert.equal(item(all, 'Child').record.status, 'completed');
+  assert.equal(item(all, 'Finished child').raw, 'x 2026-12-01 Finished child id:f parent:p');
+  const mixed = finish(collection, 'Parent', 'completed', { descendants: 'cancel' });
+  assert.equal(item(mixed, 'Parent').record.status, 'completed');
+  assert.equal(item(mixed, 'Grandchild').record.status, 'cancelled');
+  assert.deepEqual(available(mixed), []);
+  const cancelled = finish(collection, 'Parent', 'cancelled', { descendants: 'cancel' });
+  assert.equal(item(cancelled, 'Parent').record.status, 'cancelled');
+  assert.equal(item(cancelled, 'Child').record.status, 'cancelled');
+  assert.throws(() => restoreRecord(cancelled, item(cancelled, 'Child')), /parent action first/u);
+  const parentRestored = restoreRecord(cancelled, item(cancelled, 'Parent'));
+  const both = restoreRecord(parentRestored, item(parentRestored, 'Child'));
+  assert.match(both['todo.txt'], /Child id:c parent:p/u);
+});
+
+test('closes projects with exclusive-item cancellation and retains shared action memberships', () => {
+  const collection = {
+    ...emptyCollection(),
+    'projects.txt': 'Kitchen updated +kitchen id:k\r\nGarden +garden\r\n',
+    'todo.txt': 'Kitchen task +kitchen\nShared  +garden +kitchen custom:v\nParty after:k\n',
+    'waitingfor.txt': 'Receive quote +kitchen who:Anna\n',
+  };
+  const closed = finish(collection, 'Kitchen updated', 'completed', { cancelExclusive: true });
+  assert.equal(closed['projects.txt'], 'Garden +garden\r\n');
+  // BF-11: open records keep the tag of a closed project.
+  assert.equal(closed['todo.txt'], 'Shared  +garden +kitchen custom:v\nParty after:k\n');
+  assert.equal(item(closed, 'Kitchen task').record.status, 'cancelled');
+  assert.match(item(closed, 'Receive quote').raw, /\+kitchen who:Anna status:cancelled from:waitingfor$/u);
+  assert.match(item(closed, 'Kitchen updated').raw, /\+kitchen id:k from:projects$/u);
+  assert.deepEqual(available(closed), ['Shared', 'Party']);
+});
+
+test('protects shared descendants when closing a project and avoids losing recurrence state', () => {
+  const collection = {
+    ...emptyCollection(),
+    'projects.txt': 'Home done +home',
+    'todo.txt': 'Parent +home id:p\nChild +home +other parent:p\nWater plants rec:1w',
+    'done.txt': 'x 2026-11-30 2026-11-01 Old repeat id:old rec:1w pri:B',
+  };
+  assert.throws(() => finish(collection, 'Home done', 'completed', { cancelExclusive: true }), /outside this project/u);
+  assert.match(finish(collection, 'Water plants')['todo.txt'], /Water plants rec:1w t:2026-12-18/u);
+  assert.match(finish(collection, 'Water plants', 'cancelled')['done.txt'], /Water plants rec:1w status:cancelled/u);
+  const old = item(collection, 'Old repeat');
+  assert.equal(canRestoreAsDuplicate(old), true);
+  assert.throws(() => restoreRecord(collection, old), /second recurrence/u);
+  const duplicated = restoreRecord(collection, old, { duplicateOn: today });
+  assert.equal(duplicated['done.txt'], collection['done.txt']);
+  assert.match(duplicated['todo.txt'], /\(B\) 2026-12-11 Old repeat$/u);
+});
+
+test('deletes only after confirming inbound links and preserves unaffected bytes', () => {
+  const collection = {
+    ...emptyCollection(),
+    'todo.txt': 'Prep id:prep\r\nDependent  after:prep,other id:d\r\nChild parent:prep\nKeep  this  \n',
+    'done.txt': 'x Legacy after:prep\n',
+  };
+  const target = item(collection, 'Prep');
+  assert.deepEqual(deletionImpact(collection, target), { prerequisites: 2, children: 1, projectLinks: 0 });
+  assert.throws(() => deleteRecord(collection, target), /Confirm deleting/u);
+  const result = deleteRecord(collection, target, true);
+  assert.equal(result['todo.txt'], 'Dependent  after:other id:d\r\nChild\nKeep  this  \n');
+  assert.equal(result['done.txt'], 'x Legacy\n');
+  assert.throws(() => deleteRecord(result, target, true), /has changed/u);
+});
+
+test('deletes one archived record with its inbound links and preserves other archive entries', () => {
+  const collection = {
+    ...emptyCollection(),
+    'todo.txt': 'Next step after:archived,other\r\nChild parent:archived\r\nKeep  this  \r\n',
+    'done.txt': 'x 2026-12-10 Archived prerequisite id:archived\r\nx 2026-12-11 An unrelated record status:cancelled\r\n',
+  };
+  const target = item(collection, 'Archived prerequisite');
+  assert.deepEqual(deletionImpact(collection, target), { prerequisites: 1, children: 1, projectLinks: 0 });
+  assert.throws(() => deleteRecord(collection, target), /Confirm deleting/u);
+  const result = deleteRecord(collection, target, true);
+  assert.equal(result['todo.txt'], 'Next step after:other\r\nChild\r\nKeep  this  \r\n');
+  assert.equal(result['done.txt'], 'x 2026-12-11 An unrelated record status:cancelled\r\n');
+});
+
+test('deleting a project keeps its actions and waiting items without archiving it', () => {
+  const collection = {
+    ...emptyCollection(),
+    'projects.txt': 'Mistaken project +mistake\nKeep this project +keep\n',
+    'todo.txt': 'Shared task +mistake +keep\n',
+    'waitingfor.txt': 'Reply from Anna +mistake who:Anna\n',
+    'done.txt': 'x Archived task +mistake\n',
+  };
+  const project = item(collection, 'Mistaken project');
+  assert.deepEqual(deletionImpact(collection, project), { prerequisites: 0, children: 0, projectLinks: 2 });
+  assert.throws(() => deleteRecord(collection, project), /Confirm deleting/u);
+  const result = deleteRecord(collection, project, true);
+  assert.equal(result['projects.txt'], 'Keep this project +keep\n');
+  assert.equal(result['todo.txt'], 'Shared task +keep\n');
+  assert.equal(result['waitingfor.txt'], 'Reply from Anna who:Anna\n');
+  assert.equal(result['done.txt'], collection['done.txt']);
+});
+
+test('explicitly archives a legacy closure without rewriting its line', () => {
+  const collection = { ...emptyCollection(), 'todo.txt': 'x Legacy  id:old\r\nDependent after:old\r\n' };
+  const result = archiveClosedRecord(collection, item(collection, 'Legacy'));
+  assert.equal(result['done.txt'], 'x Legacy  id:old');
+  assert.equal(result['todo.txt'], 'Dependent after:old\r\n');
+  assert.deepEqual(available(result), ['Dependent']);
+});
+
+test('rejects restoration that would create a cycle or reuse an ambiguous ID', () => {
+  const collection = {
+    ...emptyCollection(),
+    'todo.txt': 'Other id:other after:old\n',
+    'done.txt': 'x 2026-12-10 Previous id:old after:other',
+  };
+  assert.throws(() => restoreRecord(collection, item(collection, 'Previous')), /circular relationship/u);
+  const duplicate = { ...collection, 'todo.txt': 'Other id:old' };
+  assert.throws(() => restoreRecord(duplicate, item(duplicate, 'Previous')), /ambiguous archive ID/u);
+  assert.equal(duplicate['done.txt'], collection['done.txt']);
+});
+
+test('a missing prerequisite can be removed while existing prerequisites stay', async () => {
+  const { removeMissingPrerequisites } = await import('../src/application/recordLifecycle.ts');
+  const collection = { ...emptyCollection(), 'todo.txt': 'Step id:s1\nTask after:gone,s1 after:lost' };
+  const row = readRecords(collection).find(({ record }) => record.description === 'Task');
+  assert.equal(removeMissingPrerequisites(collection, row)['todo.txt'], 'Step id:s1\nTask after:s1');
+  const clean = readRecords(collection).find(({ record }) => record.description === 'Step');
+  assert.throws(() => removeMissingPrerequisites(collection, clean), /no missing prerequisite/);
+});

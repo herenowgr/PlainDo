@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import type { GtdDocument } from '../models/document.ts';
+
+export function serializeDocument(document: GtdDocument): string {
+  return document.bom + document.lines.map((line) => line.raw + line.ending).join('');
+}

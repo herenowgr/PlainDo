@@ -1,0 +1,394 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+package com.gtdtxt.app
+
+import android.Manifest
+import android.app.Activity
+import android.app.TimePickerDialog
+import android.content.ContentProviderOperation
+import android.content.ContentUris
+import android.content.ContentValues
+import android.content.Intent
+import android.content.OperationApplicationException
+import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.database.Cursor
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.CalendarContract
+import android.provider.CalendarContract.Attendees as A
+import android.provider.CalendarContract.Calendars as C
+import android.provider.CalendarContract.Events as E
+import android.provider.CalendarContract.Reminders as R
+import android.provider.Settings
+import androidx.annotation.Keep
+import androidx.appcompat.app.AppCompatActivity
+import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
+import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
+import app.tauri.plugin.Plugin
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.util.TimeZone
+import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
+
+@Keep
+@InvokeArg
+internal class AndroidCalendarArgs {
+    lateinit var action: String
+    var calendar: Long = 0
+    var identity: String = ""
+    var key: String = ""
+    var etag: String? = null
+    var event: Map<String, Any?>? = null
+    var title: String = ""
+    var hour: Int = 0
+    var minute: Int = 0
+}
+
+@Keep
+@TauriPlugin(permissions = [Permission(alias = "calendar", strings = [
+    Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR
+])])
+class AndroidCalendarPlugin(private val activity: Activity) : Plugin(activity) {
+    private val worker = Executors.newSingleThreadExecutor()
+    private val resolver get() = activity.contentResolver
+    private val sourceSession = UUID.randomUUID().toString()
+    private val generation = AtomicLong()
+    private var observing = false
+    private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) { generation.incrementAndGet() }
+    }
+    private val read get() = allowed(Manifest.permission.READ_CALENDAR)
+    private val write get() = allowed(Manifest.permission.WRITE_CALENDAR)
+    private fun allowed(permission: String) = activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    private fun status() = JSObject().put("read", read).put("write", write)
+
+    @Keep
+    @PermissionCallback
+    fun permissionResult(invoke: Invoke) {
+        invoke.resolve(status())
+    }
+
+    @Keep
+    @Command
+    fun dispatch(invoke: Invoke) {
+        val args = invoke.parseArgs(AndroidCalendarArgs::class.java)
+        when (args.action) {
+            "status" -> invoke.resolve(status())
+            "pickTime" -> activity.runOnUiThread { pickTime(args, invoke) }
+            "permission" -> activity.runOnUiThread {
+                if (read && write) invoke.resolve(status())
+                else requestPermissionForAlias("calendar", invoke, "permissionResult")
+            }
+            "settings" -> activity.runOnUiThread {
+                activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", activity.packageName, null)))
+                invoke.resolve()
+            }
+            else -> worker.execute {
+                try {
+                    if (!read) {
+                        invoke.reject("Allow PlainDo to access calendars in Android Settings.")
+                        return@execute
+                    }
+                    invoke.resolve(when (args.action) {
+                        "calendars" -> JSObject().put("calendars", calendars())
+                        "createCalendar" -> createCalendar()
+                        "version" -> version()
+                        "events" -> checkedRead(args) { JSObject().put("events", events(args.calendar)) }
+                        "get" -> checkedRead(args) { get(args.calendar, args.key) }
+                        "put", "delete" -> change(args)
+                        else -> throw IllegalArgumentException()
+                    })
+                } catch (_: SecurityException) {
+                    invoke.reject("Android calendar permission is missing.")
+                } catch (_: CalendarUnavailable) {
+                    invoke.reject("This Android calendar is no longer available. Open Calendar and refresh its accounts.")
+                } catch (_: Exception) {
+                    invoke.reject("Android Calendar could not complete this operation.")
+                }
+            }
+        }
+    }
+
+    private fun pickTime(args: AndroidCalendarArgs, invoke: Invoke) {
+        if (activity.isFinishing || activity.isDestroyed || args.hour !in 0..23 || args.minute !in 0..59) {
+            invoke.reject("Could not open the time picker.")
+            return
+        }
+        val result = JSObject()
+        val picker = TimePickerDialog(activity, { _, hour, minute ->
+            result.put("hour", hour).put("minute", minute)
+        }, args.hour, args.minute, true)
+        picker.setTitle(args.title)
+        picker.setOnDismissListener { invoke.resolve(result) }
+        picker.show()
+    }
+
+    private fun version(): JSObject {
+        if (!observing) {
+            resolver.registerContentObserver(CalendarContract.CONTENT_URI, true, observer)
+            observing = true
+        }
+        // The time bucket also refreshes storage on providers that miss a change notification.
+        return JSObject().put("version", "$sourceSession:${generation.get()}:${SystemClock.elapsedRealtime() / 300_000}")
+    }
+
+    override fun onDestroy(activity: AppCompatActivity) {
+        worker.execute { if (observing) resolver.unregisterContentObserver(observer) }
+        worker.shutdown()
+    }
+
+    private fun calendars(): JSONArray {
+        val result = JSONArray()
+        val columns = arrayOf(C._ID, C.CALENDAR_DISPLAY_NAME, C.ACCOUNT_NAME, C.ACCOUNT_TYPE,
+            C.CALENDAR_COLOR, C.CALENDAR_ACCESS_LEVEL, C.VISIBLE, C.NAME, C.OWNER_ACCOUNT, C._SYNC_ID)
+        checkNotNull(resolver.query(C.CONTENT_URI, columns, "${C.CALENDAR_ACCESS_LEVEL} >= ?",
+            arrayOf(C.CAL_ACCESS_READ.toString()), C.CALENDAR_DISPLAY_NAME)).use { rows ->
+            while (rows.moveToNext()) {
+                result.put(JSONObject().put("id", rows.getLong(0)).put("name", rows.getString(1))
+                    .put("account", rows.getString(2)).put("type", rows.getString(3))
+                    .put("identity", calendarIdentity(listOf(rows.getString(2), rows.getString(3),
+                        rows.getString(7), rows.getString(8), rows.getString(9))))
+                    .put("color", if (rows.isNull(4)) JSONObject.NULL else "#%06x".format(rows.getInt(4) and 0xffffff))
+                    .put("writable", write && rows.getInt(5) >= C.CAL_ACCESS_CONTRIBUTOR)
+                    .put("visible", rows.getInt(6) == 1))
+            }
+        }
+        return result
+    }
+
+    private val identityColumns = arrayOf(C.ACCOUNT_NAME, C.ACCOUNT_TYPE, C.NAME, C.OWNER_ACCOUNT, C._SYNC_ID)
+    private data class CalendarVersion(val identityFields: List<String?>, val access: Int)
+    private class CalendarUnavailable : Exception()
+
+    private fun calendarIdentity(fields: List<String?>): String =
+        MessageDigest.getInstance("SHA-256").digest(JSONArray(fields).toString().toByteArray())
+            .take(16).joinToString("") { "%02x".format(it) }
+
+    private fun requireCalendar(args: AndroidCalendarArgs): CalendarVersion {
+        val uri = ContentUris.withAppendedId(C.CONTENT_URI, args.calendar)
+        val current = resolver.query(uri, arrayOf(*identityColumns, C.CALENDAR_ACCESS_LEVEL), null, null, null)?.use { rows ->
+            if (rows.moveToFirst()) CalendarVersion(identityColumns.indices.map { rows.getString(it) }, rows.getInt(identityColumns.size))
+            else null
+        } ?: throw CalendarUnavailable()
+        if (current.access < C.CAL_ACCESS_READ || calendarIdentity(current.identityFields) != args.identity) throw CalendarUnavailable()
+        return current
+    }
+
+    private fun checkedRead(args: AndroidCalendarArgs, read: () -> JSObject): JSObject {
+        requireCalendar(args)
+        val result = read()
+        requireCalendar(args)
+        return result
+    }
+
+    private fun createCalendar(): JSObject {
+        if (!write) throw SecurityException()
+        val name = "PlainDo"
+        val local = CalendarContract.ACCOUNT_TYPE_LOCAL
+        val selection = "${C.ACCOUNT_NAME} = ? AND ${C.ACCOUNT_TYPE} = ? AND ${C.NAME} = ?"
+        val existing = resolver.query(C.CONTENT_URI, arrayOf(C._ID), selection, arrayOf(name, local, name), null)
+            ?.use { if (it.moveToFirst()) it.getLong(0) else null }
+        val id = existing ?: ContentUris.parseId(checkNotNull(resolver.insert(C.CONTENT_URI.buildUpon()
+            .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
+            .appendQueryParameter(C.ACCOUNT_NAME, name)
+            .appendQueryParameter(C.ACCOUNT_TYPE, local).build(), ContentValues().apply {
+            put(C.ACCOUNT_NAME, name)
+            put(C.ACCOUNT_TYPE, local)
+            put(C.NAME, name)
+            put(C._SYNC_ID, "plaindo-${UUID.randomUUID()}")
+            put(C.CALENDAR_DISPLAY_NAME, name)
+            put(C.CALENDAR_COLOR, 0xff3867a8.toInt())
+            put(C.CALENDAR_ACCESS_LEVEL, C.CAL_ACCESS_OWNER)
+            put(C.OWNER_ACCOUNT, name)
+            put(C.CALENDAR_TIME_ZONE, TimeZone.getDefault().id)
+            put(C.VISIBLE, 1)
+            put(C.SYNC_EVENTS, 1)
+        })))
+        return JSObject().put("id", id)
+    }
+
+    private val eventColumns = arrayOf(E._ID, E.TITLE, E.DESCRIPTION, E.EVENT_LOCATION, E.DTSTART, E.DTEND,
+        E.ALL_DAY, E.EVENT_TIMEZONE, E.EVENT_END_TIMEZONE, E.DURATION, E.RRULE, E.RDATE, E.EXRULE, E.EXDATE,
+        E.ORIGINAL_ID, E.ORIGINAL_SYNC_ID, E.ORIGINAL_INSTANCE_TIME, E.STATUS, E.HAS_ALARM, E.HAS_ATTENDEE_DATA,
+        E.CUSTOM_APP_PACKAGE, E.CUSTOM_APP_URI, E.UID_2445, E._SYNC_ID, E.HAS_EXTENDED_PROPERTIES,
+        E.ORGANIZER, E.ACCESS_LEVEL, E.AVAILABILITY, E.EVENT_COLOR, E.OWNER_ACCOUNT)
+    private val eventSelection = "${E.CALENDAR_ID} = ? AND ${E.DELETED} = 0"
+    private val marker = "plaindo-calendar:"
+
+    private fun <T> relatedRows(
+        uri: Uri, eventId: String, columns: Array<String>, ids: List<String>, order: String?,
+        value: (Cursor) -> T
+    ): Map<String, List<T>> {
+        val result = mutableMapOf<String, MutableList<T>>()
+        for (batch in ids.chunked(500)) {
+            val placeholders = batch.joinToString(",") { "?" }
+            checkNotNull(resolver.query(uri, arrayOf(eventId, *columns), "$eventId IN ($placeholders)",
+                batch.toTypedArray(), order)).use { rows ->
+                while (rows.moveToNext()) result.getOrPut(rows.getString(0)) { mutableListOf() }.add(value(rows))
+            }
+        }
+        return result
+    }
+
+    private fun events(calendar: Long, extra: String = "", args: List<String> = emptyList()): JSONArray {
+        val events = mutableListOf<JSONObject>()
+        checkNotNull(resolver.query(E.CONTENT_URI, eventColumns, eventSelection + extra,
+            (listOf(calendar.toString()) + args).toTypedArray(), E._ID)).use { rows ->
+            while (rows.moveToNext()) {
+                val event = JSONObject()
+                for ((index, column) in eventColumns.withIndex()) {
+                    event.put(column, rows.getString(index) ?: JSONObject.NULL)
+                }
+                val owned = event.optString(E.CUSTOM_APP_PACKAGE) == activity.packageName &&
+                    event.optString(E.CUSTOM_APP_URI).startsWith(marker)
+                event.put("key", if (owned) event.getString(E.CUSTOM_APP_URI).removePrefix(marker) else "android-${rows.getLong(0)}")
+                events.add(event)
+            }
+        }
+        val reminders = relatedRows(R.CONTENT_URI, R.EVENT_ID, arrayOf(R.MINUTES, R.METHOD),
+            events.filter { it.optString(E.HAS_ALARM) == "1" }.map { it.getString(E._ID) }, "${R.METHOD}, ${R.MINUTES}") {
+            JSONObject().put("minutes", it.getInt(1)).put("method", it.getInt(2))
+        }
+        val attendees = relatedRows(A.CONTENT_URI, A.EVENT_ID, arrayOf(A.ATTENDEE_EMAIL),
+            events.filter { it.optString(E.HAS_ATTENDEE_DATA) == "1" }.map { it.getString(E._ID) }, null) { it.getString(1) ?: "" }
+        val result = JSONArray()
+        val digest = MessageDigest.getInstance("SHA-256")
+        for (event in events) {
+            val id = event.getString(E._ID)
+            event.put("reminders", JSONArray(reminders[id].orEmpty()))
+            val organizer = if (event.isNull(E.ORGANIZER)) null else event.getString(E.ORGANIZER)
+            val owner = if (event.isNull(E.OWNER_ACCOUNT)) null else event.getString(E.OWNER_ACCOUNT)
+            val invite = attendees[id].orEmpty().any { email ->
+                email.isEmpty() || (!email.equals(organizer, true) && !email.equals(owner, true))
+            }
+            event.put("invitation", if (invite || (organizer != null && owner != null && !organizer.equals(owner, true))) "1" else "0")
+            val hash = digest.digest(event.toString().toByteArray())
+            event.put("etag", "\"" + hash.joinToString("") { "%02x".format(it) } + "\"")
+            result.put(event)
+        }
+        return result
+    }
+
+    private fun lookup(calendar: Long, key: String): JSONObject? {
+        val row = key.removePrefix("android-").toLongOrNull()?.takeIf { key.startsWith("android-") }
+        val matches = if (row != null) events(calendar, " AND ${E._ID} = ?", listOf(row.toString()))
+            else events(calendar, " AND ${E.CUSTOM_APP_PACKAGE} = ? AND ${E.CUSTOM_APP_URI} = ?",
+                listOf(activity.packageName, marker + key))
+        check(matches.length() <= 1)
+        return matches.optJSONObject(0)?.takeIf { it.getString("key") == key }
+    }
+
+    private fun get(calendar: Long, key: String): JSObject {
+        val event = lookup(calendar, key)
+        return JSObject().put("status", if (event == null) 404 else 200).put("event", event)
+    }
+
+    private fun change(args: AndroidCalendarArgs): JSObject {
+        fun result(code: Int) = JSObject().put("status", code)
+        if (!write) throw SecurityException()
+        val destination = requireCalendar(args)
+        if (destination.access < C.CAL_ACCESS_CONTRIBUTOR) return result(403)
+        val current = lookup(args.calendar, args.key)
+        if (current == null && args.action == "delete") return result(404)
+        if (current?.optString("etag") != args.etag) return result(412)
+        if (current != null) {
+            val id = current.getString(E._ID)
+            val parentSync = if (current.isNull(E._SYNC_ID)) "" else " OR ${E.ORIGINAL_SYNC_ID} = ?"
+            val parents = if (parentSync.isEmpty()) listOf(id) else listOf(id, current.getString(E._SYNC_ID))
+            if (current.optString("invitation") == "1" || !current.isNull(E.ORIGINAL_INSTANCE_TIME) ||
+                listOf(E.RRULE, E.RDATE, E.EXRULE, E.EXDATE).any { !current.isNull(it) && current.getString(it).isNotEmpty() } ||
+                events(args.calendar, " AND (${E.ORIGINAL_ID} = ?$parentSync)", parents).length() > 0) return result(403)
+        }
+
+        val operations = arrayListOf<ContentProviderOperation>()
+        val calendarAssertion = ContentProviderOperation.newAssertQuery(ContentUris.withAppendedId(C.CONTENT_URI, args.calendar))
+            .withValue(C.CALENDAR_ACCESS_LEVEL, destination.access).withExpectedCount(1)
+        for ((index, field) in identityColumns.withIndex()) calendarAssertion.withValue(field, destination.identityFields[index])
+        operations.add(calendarAssertion.build())
+        val row = current?.getLong(E._ID)
+        val uri = row?.let { ContentUris.withAppendedId(E.CONTENT_URI, it) }
+        val savedReminders = current?.getJSONArray("reminders")
+        val savedAlarms = savedReminders?.let { values ->
+            (0 until values.length()).map { index ->
+                val alarm = values.getJSONObject(index)
+                alarm.getInt("minutes") to alarm.getInt("method")
+            }
+        }.orEmpty()
+        if (current != null && uri != null) {
+            val assertion = ContentProviderOperation.newAssertQuery(uri)
+                .withSelection(eventSelection, arrayOf(args.calendar.toString())).withExpectedCount(1)
+            for (column in eventColumns) {
+                assertion.withValue(column, if (current.isNull(column)) null else current.getString(column))
+            }
+            operations.add(assertion.build())
+            operations.add(ContentProviderOperation.newAssertQuery(R.CONTENT_URI)
+                .withSelection("${R.EVENT_ID} = ?", arrayOf(row.toString())).withExpectedCount(savedAlarms.size).build())
+            for ((alarm, count) in savedAlarms.groupingBy { it }.eachCount()) {
+                operations.add(ContentProviderOperation.newAssertQuery(R.CONTENT_URI)
+                    .withSelection("${R.EVENT_ID} = ? AND ${R.MINUTES} = ? AND ${R.METHOD} = ?",
+                        arrayOf(row.toString(), alarm.first.toString(), alarm.second.toString()))
+                    .withExpectedCount(count).build())
+            }
+        }
+        if (args.action == "delete" && uri != null) {
+            operations.add(ContentProviderOperation.newDelete(uri).withExpectedCount(1).build())
+        } else {
+            val event = requireNotNull(args.event)
+            val values = ContentValues().apply {
+                put(E.TITLE, event["title"] as String)
+                put(E.DESCRIPTION, event["notes"] as? String)
+                put(E.EVENT_LOCATION, event["location"] as? String)
+                put(E.DTSTART, (event["start"] as Number).toLong())
+                put(E.DTEND, (event["end"] as? Number)?.toLong())
+                put(E.DURATION, event["duration"] as? String)
+                put(E.ALL_DAY, if (event["allDay"] == true) 1 else 0)
+                put(E.EVENT_TIMEZONE, event["zone"] as String)
+                put(E.EVENT_END_TIMEZONE, event["endZone"] as String)
+                put(E.RRULE, event["repeat"] as? String)
+                if (uri == null) {
+                    require(args.key.matches(Regex("[a-zA-Z0-9._-]{1,128}")) && !args.key.startsWith("android-"))
+                    put(E.CALENDAR_ID, args.calendar)
+                    put(E.UID_2445, event["uid"] as String)
+                    put(E.CUSTOM_APP_PACKAGE, activity.packageName)
+                    put(E.CUSTOM_APP_URI, marker + args.key)
+                }
+            }
+            val eventOperation = operations.size
+            operations.add(if (uri == null) ContentProviderOperation.newInsert(E.CONTENT_URI).withValues(values).build()
+                else ContentProviderOperation.newUpdate(uri).withValues(values).withExpectedCount(1).build())
+            val reminders = (event["reminders"] as? List<*>)?.map { (it as Number).toInt() }?.sorted()
+            if (reminders != null && reminders != savedAlarms.map { it.first }.sorted()) {
+                if (row != null) operations.add(ContentProviderOperation.newDelete(R.CONTENT_URI)
+                    .withSelection("${R.EVENT_ID} = ?", arrayOf(row.toString())).build())
+                for (minutes in reminders) {
+                    val alarm = ContentProviderOperation.newInsert(R.CONTENT_URI)
+                        .withValue(R.MINUTES, minutes).withValue(R.METHOD, R.METHOD_ALERT)
+                    if (row == null) alarm.withValueBackReference(R.EVENT_ID, eventOperation) else alarm.withValue(R.EVENT_ID, row)
+                    operations.add(alarm.build())
+                }
+            }
+        }
+        try {
+            resolver.applyBatch(CalendarContract.AUTHORITY, operations)
+        } catch (_: OperationApplicationException) {
+            if (lookup(args.calendar, args.key)?.optString("etag") != args.etag) return result(412)
+            throw IllegalStateException()
+        }
+        generation.incrementAndGet()
+        if (args.action == "delete") return result(204)
+        requireCalendar(args)
+        val saved = checkNotNull(lookup(args.calendar, args.key))
+        return result(if (uri == null) 201 else 200).put("event", saved)
+    }
+}

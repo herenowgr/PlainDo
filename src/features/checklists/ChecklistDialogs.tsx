@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { addChecklistItem, checklistVersion, createNamedChecklist, deleteChecklist } from '../../application/checklists.ts';
+import type { ChecklistFiles, ChecklistText } from '../../application/checklists.ts';
+import { availableChecklistPath, checklistFileName, checklistName, checklistPath, isTemplatePath, templateFolder } from '../../core/models/checklists.ts';
+import { useModalDialog } from '../useModalDialog.ts';
+
+export function ChecklistNameHint({ id, name, path, kind }: { id: string; name: string; path?: string; kind: 'template' | 'checklist' }) {
+  const filename = path && `${checklistName(path)}.txt`;
+  const duplicate = path && checklistName(path) !== checklistFileName(name);
+  return <div id={id} role="status" className="checklist-name-hint">
+    {duplicate ? <>A {kind} with this name already exists. This {kind} will be saved as <code>{filename}</code>.</>
+      : filename && <>Filename: <code>{filename}</code></>}
+  </div>;
+}
+
+export function checklistSavedNameNotice(path: string, expectedPath: string, kind: 'template' | 'checklist') {
+  if (path === expectedPath) return undefined;
+  return `That name was taken while saving. The ${kind} was saved as ${checklistName(path)}.txt.`;
+}
+
+export function NewChecklistDialog({ files, asTemplate, known, trigger, onCancel, onCreated }: {
+  files: ChecklistFiles;
+  asTemplate: boolean;
+  known: readonly string[];
+  trigger: HTMLElement;
+  onCancel: () => void;
+  onCreated: (path: string, notice?: string) => void;
+}) {
+  const dialog = useModalDialog(trigger);
+  const field = useRef<HTMLInputElement>(null);
+  const saving = useRef(false);
+  const [name, setName] = useState('');
+  const [items, setItems] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [nameError, setNameError] = useState('');
+  const [problem, setProblem] = useState('');
+  const kind = asTemplate ? 'template' : 'checklist';
+  const path = availableChecklistPath(name, new Set(known), asTemplate ? templateFolder : undefined);
+  const showFilename = !!path && (asTemplate || path !== checklistPath(name));
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (saving.current) return;
+    if (!path) {
+      setNameError(`Enter a name for the ${kind}.`);
+      field.current?.focus();
+      return;
+    }
+    saving.current = true;
+    setBusy(true);
+    setProblem('');
+    try {
+      const saved = await createNamedChecklist(files, name, items, new Set(known), asTemplate);
+      onCreated(saved, checklistSavedNameNotice(saved, path, kind));
+    }
+    catch (error) { setProblem(error instanceof Error ? error.message : `The ${kind} could not be created. Try again.`); }
+    finally { saving.current = false; setBusy(false); }
+  }
+
+  return <dialog ref={dialog} className="compact-dialog checklist-dialog" aria-labelledby="new-checklist-title"
+    onCancel={(event) => { event.preventDefault(); event.stopPropagation(); if (!saving.current) onCancel(); }}>
+    <form className="editor checklist-dialog-form" noValidate onSubmit={(event) => void submit(event)} aria-busy={busy}>
+      <h2 id="new-checklist-title">{asTemplate ? 'New template' : 'New checklist'}</h2>
+      <div className="checklist-form-fields">
+        <label>Name
+          <input ref={field} autoFocus required value={name} readOnly={busy}
+            aria-invalid={nameError ? true : undefined}
+            aria-describedby={nameError ? 'new-checklist-name-error' : showFilename ? 'new-checklist-filename' : undefined}
+            onChange={(event) => { setName(event.currentTarget.value); setNameError(''); }} />
+        </label>
+        {nameError && <p className="field-error" id="new-checklist-name-error" role="alert">{nameError}</p>}
+        <ChecklistNameHint id="new-checklist-filename" name={name} path={showFilename && !nameError ? path : undefined} kind={kind} />
+        {asTemplate && <>
+          <label>Items
+            <textarea rows={4} value={items} readOnly={busy} aria-describedby="new-checklist-items-help"
+              onChange={(event) => setItems(event.currentTarget.value)} />
+          </label>
+          <small className="quiet-text" id="new-checklist-items-help">One item per line. Blank lines add visual spacing.</small>
+        </>}
+      </div>
+      <footer>
+        {problem && <p className="error" role="alert">{problem}</p>}
+        <div className="record-controls">
+          <button type="button" className="text-button" data-android-back disabled={busy} onClick={onCancel}>Cancel</button>
+          <button type="submit" className="primary" disabled={busy}>{busy ? 'Creating…' : `Create ${kind}`}</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>;
+}
+
+export function AddChecklistItemDialog({ files, checklist, trigger, onCancel, onSaved }: {
+  files: ChecklistFiles;
+  checklist: ChecklistText;
+  trigger: HTMLElement;
+  onCancel: () => void;
+  onSaved: (checklist: ChecklistText) => void;
+}) {
+  const dialog = useModalDialog(trigger);
+  const saving = useRef(false);
+  const [item, setItem] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving.current || !item.trim()) return;
+    saving.current = true;
+    setBusy(true);
+    setProblem('');
+    try { onSaved(await addChecklistItem(files, checklist, item)); }
+    catch (error) { setProblem(error instanceof Error ? error.message : 'The item could not be added. Try again.'); }
+    finally { saving.current = false; setBusy(false); }
+  }
+
+  return <dialog ref={dialog} className="compact-dialog checklist-dialog" aria-labelledby="add-checklist-item-title"
+    onCancel={(event) => { event.preventDefault(); if (!saving.current) onCancel(); }}>
+    <form className="editor checklist-dialog-form" onSubmit={(event) => void submit(event)} aria-busy={busy}>
+      <h2 id="add-checklist-item-title">New item</h2>
+      <div className="checklist-form-fields">
+        <label>Item<input autoFocus required readOnly={busy} value={item} onChange={(event) => setItem(event.currentTarget.value)} /></label>
+      </div>
+      <footer>
+        {problem && <p className="error" role="alert">{problem}</p>}
+        <div className="record-controls">
+          <button type="button" className="text-button" data-android-back disabled={busy} onClick={onCancel}>Cancel</button>
+          <button type="submit" className="primary" disabled={!item.trim() || busy}>{busy ? 'Adding…' : 'Add item'}</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>;
+}
+
+export function DeleteChecklistDialog({ files, path, trigger, fallback, onCancel, onDeleted }: {
+  files: ChecklistFiles;
+  path: string;
+  trigger: HTMLElement;
+  fallback: HTMLElement | null;
+  onCancel: () => void;
+  onDeleted: () => void;
+}) {
+  const dialog = useModalDialog(trigger, fallback);
+  const deleting = useRef(false);
+  const [etag, setEtag] = useState<string | null>();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const asTemplate = isTemplatePath(path);
+  const kind = asTemplate ? 'template' : 'checklist';
+
+  useEffect(() => {
+    let active = true;
+    void checklistVersion(files, path).then((result) => { if (active) setEtag(result); })
+      .catch((error) => { if (active) setProblem(error instanceof Error ? error.message : 'The file could not be read.'); });
+    return () => { active = false; };
+  }, [files, path]);
+
+  async function remove() {
+    if (etag === undefined || deleting.current) return;
+    deleting.current = true;
+    setBusy(true);
+    setProblem('');
+    try {
+      if (etag === null || await deleteChecklist(files, path, etag)) onDeleted();
+      else {
+        setEtag(undefined);
+        setProblem('This file changed. Close this dialog and reopen Delete to try again.');
+      }
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : 'The file could not be deleted. Try again.');
+    } finally { deleting.current = false; setBusy(false); }
+  }
+
+  return <dialog ref={dialog} className="destructive-dialog" aria-labelledby="delete-checklist-title"
+    aria-describedby="delete-checklist-description" aria-busy={busy}
+    onCancel={(event) => { event.preventDefault(); if (!deleting.current) onCancel(); }}>
+    <h2 id="delete-checklist-title">Delete {kind}?</h2>
+    <p id="delete-checklist-description">
+      <strong>{checklistName(path)}</strong><br />
+      {asTemplate ? 'Any checklists made from this template will still be available.'
+        : 'Links from tasks or projects will open a missing checklist.'}
+    </p>
+    {problem && <p className="error" role="alert">{problem}</p>}
+    {etag === undefined && !problem && <p role="status">Reading file…</p>}
+    {etag === null && <p role="status">This {kind} has already been removed.</p>}
+    <div className="record-controls">
+      {etag !== null && <button type="button" className="text-button" data-android-back autoFocus disabled={busy} onClick={onCancel}>Cancel</button>}
+      <button type="button" className={etag === null ? 'primary' : 'primary danger-button'}
+        data-android-back={etag === null ? true : undefined} disabled={busy || etag === undefined} onClick={() => void remove()}>
+        {etag === null ? 'Done' : busy ? 'Deleting…' : `Delete ${kind}`}
+      </button>
+    </div>
+  </dialog>;
+}

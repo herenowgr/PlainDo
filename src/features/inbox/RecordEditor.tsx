@@ -1,0 +1,491 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { ArrowLeft } from 'lucide-react';
+import { Fragment, useContext, useEffect, useRef, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import { Select } from '../../design/Select.tsx';
+import { CompactDialog } from '../../design/CompactDialog.tsx';
+import {
+  draftActionContexts, draftRecordLine, editableFields, FieldError, fieldValue, incompatibleFields, listNames, projectSuggestion,
+} from '../../application/recordEditor.ts';
+import type { EditableFile, Fields, RelationshipDraft } from '../../application/recordEditor.ts';
+import type { LocatedRecord } from '../../core/models/collection.ts';
+import type { AttachmentUpload } from '../../core/models/attachments.ts';
+import { attachmentPath, fileLinkForPath, linkablePath } from '../../core/models/attachments.ts';
+import { isSavedContext } from '../../core/models/contexts.ts';
+import { parseRecord } from '../../core/parser/parseDocument.ts';
+import { energyLevels, isEnergyContext } from '../../core/rules/energy.ts';
+import type { EnergyContext } from '../../core/rules/energy.ts';
+import { RelationshipFields } from './RelationshipFields.tsx';
+import { RepeatField } from './RepeatField.tsx';
+import { AttachmentEditorControls, AttachmentsContext } from './Attachments.tsx';
+import { ChecklistLinkControl, ChecklistsContext } from '../checklists/Checklists.tsx';
+
+type Field = keyof Fields;
+export const horizons = {
+  '2': 'Areas of Focus',
+  '3': 'Goals',
+  '4': 'Vision',
+  '5': 'Purpose & Principles',
+};
+
+const fieldLabels: Record<Field, string> = {
+  projects: 'Projects',
+  contexts: 'Contexts',
+  priority: 'Priority',
+  t: 'Start date',
+  due: 'Due date',
+  est: 'Estimate',
+  rec: 'Repeat',
+  who: 'Waiting for',
+  h: 'Horizon',
+  url: 'URLs',
+  file: 'Files',
+};
+
+const mainFields = new Set<Field>(['projects', 'contexts', 'priority', 'due', 'who', 'h']);
+
+export function RecordEditor({
+  formId, destination, item, draft, seedRaw, initialUploads, today, records, savedContexts, initialProject, parent, subtasks, calendarTransfer = false, canGoBack, onCancel, onError, onSave,
+}: {
+  formId: string;
+  destination: EditableFile;
+  item?: LocatedRecord;
+  draft?: string;
+  seedRaw?: string;
+  initialUploads?: AttachmentUpload[];
+  today: string;
+  records: LocatedRecord[];
+  savedContexts: readonly string[];
+  initialProject?: string;
+  parent?: LocatedRecord;
+  subtasks?: LocatedRecord[];
+  calendarTransfer?: boolean;
+  canGoBack?: () => boolean;
+  onCancel: (description?: string) => void;
+  onError: (message: string) => void;
+  onSave: (raw: string, removeIncompatible: boolean, links: RelationshipDraft, staged: AttachmentUpload[], newProjects: readonly string[]) => void;
+}) {
+  const original = item?.raw ?? seedRaw ?? '';
+  const initialRecord = item?.record ?? (seedRaw ? parseRecord(seedRaw) : null);
+  const [description, setDescription] = useState(draft ?? initialRecord?.description ?? '');
+  const [fields, setFields] = useState<Fields>({});
+  const [energy, setEnergy] = useState<EnergyContext | ''>();
+  const [links, setLinks] = useState<RelationshipDraft>(parent ? { parent } : {});
+  const [raw, setRaw] = useState<string>();
+  const plainTextStart = useRef<string>(undefined);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [removeIncompatible, setRemoveIncompatible] = useState(false);
+  const [staged, setStaged] = useState<AttachmentUpload[]>(initialUploads ?? []);
+  const [newProjects, setNewProjects] = useState<Record<string, string>>({});
+  const [newContexts, setNewContexts] = useState<string[]>([]);
+  const [tagEditor, setTagEditor] = useState<'project' | 'context'>();
+  // BF-18: a validation error is shown under its field, announced, and the field gets focus.
+  const [fieldError, setFieldError] = useState<{ field: string; message: string }>();
+  const errorId = (field: string) => `${formId}-${field}-error`;
+  const fieldProps = (field: string) => fieldError?.field === field
+    ? { id: `${formId}-${field}`, 'aria-invalid': true as const, 'aria-describedby': errorId(field) }
+    : { id: `${formId}-${field}` };
+  const fieldMessage = (field: string) => fieldError?.field === field
+    ? <p className="error field-error" id={errorId(field)} role="alert">{fieldError.message}</p> : null;
+
+  function report(failure: unknown) {
+    if (!(failure instanceof Error)) return;
+    if (failure instanceof FieldError && raw === undefined) {
+      setFieldError({ field: failure.field, message: failure.message });
+      onError('');
+      requestAnimationFrame(() => {
+        const control = document.getElementById(`${formId}-${failure.field}`);
+        const details = control?.closest<HTMLDetailsElement>('.record-editor-details');
+        if (details) details.open = true;
+        control?.focus();
+      });
+      return;
+    }
+    setFieldError(undefined);
+    onError(failure.message);
+  }
+  const attachments = useContext(AttachmentsContext);
+  const checklists = useContext(ChecklistsContext);
+  const moving = !!item && item.file !== destination;
+  const name = listNames[destination];
+  const candidate = raw === undefined ? item?.record ?? null : parseRecord(raw);
+  const incompatible = moving ? incompatibleFields(candidate, destination) : [];
+  const originalContexts = initialRecord?.contexts ?? [];
+  const projects = new Set(records.filter(({ file, record }) => file === 'projects.txt' && record.status === 'open' && record.projects[0])
+    .map(({ record }) => record.projects[0]));
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (item) heading.current?.focus();
+  }, [item]);
+
+  function getValue(field: Field) {
+    if (field === 'projects' && initialProject) return initialProject;
+    if (field === 'contexts') {
+      return fields.contexts ?? originalContexts.filter((context) => destination !== 'todo.txt' || !isEnergyContext(context))
+        .map((context) => `@${context}`).join(' ');
+    }
+    const stored = fieldValue(initialRecord, field);
+    if (destination === 'projects.txt' && field === 'projects' && !stored) {
+      return fields[field] ?? projectSuggestion(description);
+    }
+    return fields[field] ?? stored;
+  }
+
+  function line() {
+    const active: Fields = {};
+    for (const field of editableFields[destination]) {
+      active[field] = field === 'contexts' && destination === 'todo.txt'
+        ? draftActionContexts(originalContexts, fields.contexts, energy)
+        : getValue(field);
+    }
+    return draftRecordLine(original, description, active, item ? undefined : today);
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    try {
+      setFieldError(undefined);
+      const next = raw ?? line();
+      if (initialProject) {
+        const tags = parseRecord(next)?.projects ?? [];
+        if (tags.length !== 1 || tags[0] !== initialProject) {
+          throw new Error(`Keep +${initialProject} as the only project tag for this item.`);
+        }
+        if (!projects.has(initialProject)) throw new Error('This project is no longer available.');
+      }
+      onSave(next, removeIncompatible, links, staged, Object.values(newProjects));
+    } catch (failure) {
+      report(failure);
+    }
+  }
+
+  function openPlainText() {
+    try {
+      const current = line();
+      plainTextStart.current = current;
+      setRaw(current);
+      setFieldError(undefined);
+      onError('');
+    } catch (failure) {
+      report(failure);
+    }
+  }
+
+  function leave() {
+    if (canGoBack && !canGoBack()) return;
+    if (!moving) {
+      onCancel();
+      return;
+    }
+    if ((raw !== undefined && raw !== plainTextStart.current) || Object.keys(fields).length || energy !== undefined ||
+        links.parent !== undefined || links.after !== undefined || staged.length || Object.keys(newProjects).length) {
+      setConfirmDiscard(true);
+    } else onCancel(description);
+  }
+
+  const filePaths = getValue('file').split('\n').filter(Boolean);
+  const isAction = destination === 'todo.txt';
+  const primaryFields = editableFields[destination].filter((field) => mainFields.has(field) ||
+    (destination === 'ticklers.txt' && field === 't') || (destination === 'projects.txt' && field === 'file'));
+  const optionalFields = editableFields[destination].filter((field) => !primaryFields.includes(field) && !(isAction && field === 'est'));
+  const pairPriorityAndDue = primaryFields.includes('priority') && primaryFields.includes('due');
+  const projectTags = getValue('projects').split(/\s+/u).filter(Boolean);
+  const contextTags = getValue('contexts').split(/\s+/u).filter(Boolean);
+  const updateTags = (field: 'projects' | 'contexts', tags: string[]) => {
+    if (fieldError?.field === field) setFieldError(undefined);
+    setFields((previous) => ({ ...previous, [field]: tags.join(' ') }));
+  };
+
+  function addTag(name: string, projectDescription: string) {
+    if (tagEditor === 'project') {
+      const tag = projectSuggestion(name);
+      if (!tag || !projectDescription.trim()) throw new Error('Enter a project name and description.');
+      if (projects.has(tag) || Object.hasOwn(newProjects, tag)) throw new Error('That project tag is already in use.');
+      const project = draftRecordLine('', projectDescription, { projects: tag }, today);
+      setNewProjects((previous) => ({ ...previous, [tag]: project }));
+      if (!projectTags.includes(tag)) updateTags('projects', [...projectTags, tag]);
+    } else {
+      const context = name.trim().replace(/^@/u, '');
+      if (isEnergyContext(context)) throw new Error('Choose an energy level in Energy required.');
+      if (!isSavedContext(context)) throw new Error('Enter a single context name without spaces.');
+      if (!savedContexts.includes(context) && !newContexts.includes(context)) setNewContexts([...newContexts, context]);
+      if (!contextTags.includes(`@${context}`)) updateTags('contexts', [...contextTags, `@${context}`]);
+    }
+    setTagEditor(undefined);
+  }
+
+  function renderField(field: Field) {
+    if (field === 'projects' && initialProject) return <p className="editor-project-destination">
+      <span className="editor-picker-label">Project</span>
+      <span>+{initialProject}</span>
+    </p>;
+    if (field === 'projects' && destination !== 'projects.txt') {
+      const available = [...new Set([...projects, ...Object.keys(newProjects)])]
+        .filter((tag) => !projectTags.includes(tag)).sort((a, b) => a.localeCompare(b));
+      return <div className="editor-contexts" {...fieldProps('projects')} tabIndex={-1}>
+        <span className="editor-picker-label">Projects</span>
+        <Select label="Choose project" onChange={(value) => {
+          if (value === 'new') setTagEditor('project');
+          else updateTags('projects', [...projectTags, value.slice(1)]);
+        }}>
+          <option value="new">New project</option>
+          {available.map((tag) => <option value={`+${tag}`} key={tag}>+{tag}</option>)}
+        </Select>
+        {projectTags.length > 0 && <div className="record-controls">{[...new Set(projectTags)].map((tag) =>
+          <button type="button" className="text-button" key={tag} aria-label={`Remove project +${tag}`}
+            onClick={() => updateTags('projects', projectTags.filter((entry) => entry !== tag))}>+{tag} ×</button>
+        )}</div>}
+        {fieldMessage('projects')}
+      </div>;
+    }
+    if (field === 'contexts') {
+      const options = [...new Set([...savedContexts.map((name) => `@${name}`), ...newContexts.map((name) => `@${name}`), ...contextTags])]
+        .sort((a, b) => a.localeCompare(b));
+      const checked = new Map(options.map((tag) => [tag, contextTags.includes(tag)]));
+      return <div className="editor-contexts" {...fieldProps('contexts')} tabIndex={-1}>
+        <span className="editor-picker-label">Contexts</span>
+        <Select label="Choose context" checkedOptions={checked} onChange={(tag) => {
+          if (tag === 'new') setTagEditor('context');
+          else updateTags('contexts', checked.get(tag) ? contextTags.filter((entry) => entry !== tag) : [...contextTags, tag]);
+        }}>
+          <option value="new">New context</option>
+          {options.map((tag) => <option value={tag} key={tag}>{tag}</option>)}
+        </Select>
+        {fieldMessage('contexts')}
+      </div>;
+    }
+    if (field === 'rec') return (
+      <div {...fieldProps('rec')} tabIndex={-1}>
+        <RepeatField value={getValue(field)} onChange={(value) => { setFieldError(undefined); setFields((previous) => ({ ...previous, rec: value })); }} />
+        {fieldMessage('rec')}
+      </div>
+    );
+    if (field === 'file') return (
+      <section className="attachment-controls" aria-label="Files">
+        {destination === 'projects.txt' && (attachments || checklists || filePaths.length > 0) && <h2 className="editor-files-heading">Files</h2>}
+        {filePaths.length > 0 && <ul className="records">
+          {filePaths.map((path, index) => {
+            const name = path.split('/').at(-1) || path;
+            return <li className="editor-file" key={`${index}:${path}`}>
+              <span title={path}>{name}</span>
+              <button type="button" className="text-button" aria-label={`Remove link to ${name}`}
+                onClick={() => setFields((previous) => ({
+                  ...previous, file: filePaths.filter((_, position) => position !== index).join('\n'),
+                }))}>Remove</button>
+            </li>;
+          })}
+        </ul>}
+        {attachments && <AttachmentEditorControls paths={filePaths} staged={staged} onAdd={(path, file) => {
+          if (filePaths.some((value) => linkablePath(value) === path)) return;
+          setFields((previous) => ({ ...previous, file: [...filePaths, path].join('\n') }));
+          if (file) setStaged((previous) => [...previous, { id: file.id, path, state: 'queued' }]);
+        }} />}
+        {checklists && <ChecklistLinkControl files={checklists.files} linked={filePaths.flatMap((path) => attachmentPath(path) ?? [])} onLink={(path) => {
+          const link = fileLinkForPath(path);
+          if (link && !filePaths.some((value) => linkablePath(value) === link)) {
+            setFields((previous) => ({ ...previous, file: [...filePaths, link].join('\n') }));
+          }
+        }} />}
+      </section>
+    );
+    return (
+      <EditorField
+        field={field}
+        destination={destination}
+        value={getValue(field)}
+        requireDestinationFields={!item || moving}
+        control={fieldProps(field)}
+        error={fieldMessage(field)}
+        onChange={(value) => {
+          if (fieldError?.field === field) setFieldError(undefined);
+          setFields((previous) => ({ ...previous, [field]: value }));
+        }}
+      />
+    );
+  }
+
+  return <>
+    <form className="editor" id={formId} onSubmit={submit} onInvalid={(event) => {
+      const details = (event.target as HTMLElement).closest<HTMLDetailsElement>('.record-editor-details');
+      if (details) details.open = true;
+    }}>
+      <button type="button" className="text-button" data-android-back={moving || undefined} onClick={leave}>
+        <ArrowLeft aria-hidden size={18} /> {moving ? 'Back' : 'Cancel'}
+      </button>
+      <h1 tabIndex={-1} ref={heading}>{moving || calendarTransfer ? `Move to ${name}` : item
+        ? destination === 'projects.txt' ? 'Edit project' : 'Edit item'
+        : parent ? 'New subtask'
+          : initialProject ? destination === 'waitingfor.txt' ? 'New waiting item' : 'New action' : `New item in ${name}`}</h1>
+      {calendarTransfer && <p>Review the event details in the description before saving the list record.</p>}
+      {raw === undefined ? (
+        <>
+          <label>Description<input {...fieldProps('description')} value={description} onChange={(event) => {
+            if (fieldError?.field === 'description') setFieldError(undefined);
+            setDescription(event.currentTarget.value);
+          }} required autoFocus={!item} /></label>
+          {fieldMessage('description')}
+          {primaryFields.filter((field) => !pairPriorityAndDue || (field !== 'priority' && field !== 'due'))
+            .map((field) => <Fragment key={field}>
+              {renderField(field)}
+              {isAction && field === 'contexts' && <div className="editor-scheduling">
+                {renderField('est')}
+                <EnergyField contexts={originalContexts} value={energy} onChange={(value) => {
+                  if (fieldError?.field === 'contexts') setFieldError(undefined);
+                  setEnergy(value);
+                }} />
+              </div>}
+            </Fragment>)}
+          {pairPriorityAndDue && <div className="editor-scheduling">{renderField('priority')}{renderField('due')}</div>}
+          <details className="record-editor-details">
+            <summary>More details</summary>
+            <div className="editor">
+              {optionalFields.map((field) => <Fragment key={field}>{renderField(field)}</Fragment>)}
+              {(destination === 'todo.txt' || destination === 'projects.txt') && (
+                <RelationshipFields records={records} item={item} destination={destination} links={links}
+                  control={fieldProps} error={fieldMessage} onChange={(next) => {
+                    if (fieldError?.field === 'parent' || fieldError?.field === 'after') setFieldError(undefined);
+                    setLinks(next);
+                  }} />
+              )}
+              {destination === 'todo.txt' && !!subtasks?.length && (
+                <section aria-labelledby="open-subtasks">
+                  <h2 id="open-subtasks">Open subtasks</h2>
+                  <ul className="subtasks">
+                    {subtasks.map((row) => <li key={row.line}>{row.record.description || row.raw}</li>)}
+                  </ul>
+                </section>
+              )}
+              {links.parent === undefined && links.after === undefined ? (
+                <button type="button" className="text-button" onClick={openPlainText}>Edit as plain text</button>
+              ) : (
+                <button type="button" className="text-button" onClick={() => setLinks({})}>Reset relationship changes</button>
+              )}
+            </div>
+          </details>
+        </>
+      ) : (
+        <>
+          <label>GTD.txt line<textarea className="raw-line" value={raw} onChange={(event) => {
+            setRaw(event.currentTarget.value);
+            setRemoveIncompatible(false);
+          }} rows={4} spellCheck={false} required autoFocus /></label>
+          <button type="button" className="text-button" onClick={() => { setRaw(undefined); setRemoveIncompatible(false); onError(''); }}>Discard plain-text edits</button>
+        </>
+      )}
+      {incompatible.length > 0 && (
+        <label className="confirmation">
+          <input type="checkbox" checked={removeIncompatible} onChange={(event) => setRemoveIncompatible(event.currentTarget.checked)} required />
+          Remove unsupported fields ({incompatible.map(({ key, value }) => `${key}:${value}`).join(', ')})
+        </label>
+      )}
+    </form>
+    {tagEditor && <NewTagDialog kind={tagEditor} onAdd={addTag} onCancel={() => setTagEditor(undefined)} />}
+    {confirmDiscard && <CompactDialog title="Discard other changes?" onCancel={() => setConfirmDiscard(false)}>
+      <p>The description from the form will carry over. Changes to other fields and plain-text edits will be discarded.</p>
+      <div className="record-controls">
+        <button type="button" className="text-button" data-android-back autoFocus onClick={() => setConfirmDiscard(false)}>Keep editing</button>
+        <button type="button" className="text-button destructive-action" onClick={() => {
+          if (canGoBack && !canGoBack()) return;
+          for (const { id } of staged) void attachments?.service.discard(id).catch(() => undefined);
+          onCancel(description);
+        }}>Discard and go back</button>
+      </div>
+    </CompactDialog>}
+  </>;
+}
+
+function NewTagDialog({ kind, onAdd, onCancel }: {
+  kind: 'project' | 'context'; onAdd: (name: string, description: string) => void; onCancel: () => void;
+}) {
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [error, setError] = useState('');
+  return <CompactDialog title={kind === 'project' ? 'New project' : 'New context'} onCancel={onCancel}>
+    <form className="editor" onSubmit={(event) => {
+      event.preventDefault();
+      try { onAdd(name, description); }
+      catch (failure) { if (failure instanceof Error) setError(failure.message); }
+    }}>
+      <label>Name<input value={name} autoFocus autoCapitalize={kind === 'context' ? 'off' : undefined}
+        onChange={(event) => { setName(event.currentTarget.value); setError(''); }} /></label>
+      {kind === 'project' && <label>Project description<input value={description}
+        onChange={(event) => { setDescription(event.currentTarget.value); setError(''); }} /></label>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="record-controls">
+        <button type="button" className="text-button" data-android-back onClick={onCancel}>Cancel</button>
+        <button type="submit" className="primary">{kind === 'project' ? 'Add project' : 'Add context'}</button>
+      </div>
+    </form>
+  </CompactDialog>;
+}
+
+function EnergyField({ contexts, value, onChange }: {
+  contexts: readonly string[];
+  value: EnergyContext | '' | undefined;
+  onChange: (value: EnergyContext | '' | undefined) => void;
+}) {
+  const existing = energyLevels.filter(({ context }) => contexts.includes(context));
+  const multiple = existing.length > 1;
+
+  return (
+    <label>Energy required
+      <Select label="Energy required" value={value ?? (multiple ? 'existing' : existing[0]?.context ?? '')} onChange={(selected) => {
+        onChange(selected === '' || isEnergyContext(selected) ? selected : undefined);
+      }}>
+        <option value="">Unspecified</option>
+        {energyLevels.map(({ context, label }) => <option key={context} value={context}>{label}</option>)}
+        {multiple && <option value="existing">{existing.map(({ label }) => label).join(', ')} (existing)</option>}
+      </Select>
+    </label>
+  );
+}
+
+function EditorField({
+  field, destination, value, requireDestinationFields, control, error, onChange,
+}: {
+  field: Field;
+  destination: EditableFile;
+  value: string;
+  requireDestinationFields: boolean;
+  control?: { id: string; 'aria-invalid'?: true; 'aria-describedby'?: string };
+  error?: ReactNode;
+  onChange: (value: string) => void;
+}) {
+  const required = requireDestinationFields && (
+    destination === 'ticklers.txt' && field === 't' ||
+    destination === 'horizons.txt' && field === 'h' ||
+    destination === 'projects.txt' && field === 'projects'
+  );
+  const label = destination === 'ticklers.txt' && field === 't' ? 'Reminder date'
+    : destination === 'projects.txt' && field === 'projects' ? 'Project tag'
+      : fieldLabels[field];
+  const options = field === 'h'
+    ? Object.entries(horizons).map(([key, title]) => [key, `H${key} · ${title}`])
+    : field === 'priority' ? [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((letter) => [letter, letter]) : undefined;
+  const placeholder: Partial<Record<Field, string>> = { est: '30m', rec: '1w or +1m' };
+
+  return (
+    <label>
+      {label}
+      {options ? (
+        <Select label={label} value={value} onChange={onChange}>
+          <option value="">{required ? 'Select' : 'None'}</option>
+          {value && !options.some(([key]) => key === value) && <option value={value}>{value} (invalid)</option>}
+          {options.map(([key, title]) => <option key={key} value={key}>{title}</option>)}
+        </Select>
+      ) : field === 'url' || field === 'file' ? (
+        <textarea {...control} value={value} onChange={(event) => onChange(event.currentTarget.value)} rows={2} placeholder="One per line" />
+      ) : (
+        <input
+          {...control}
+          type={field === 't' || field === 'due' ? 'date' : 'text'}
+          value={value}
+          required={required}
+          placeholder={placeholder[field]}
+          onChange={(event) => onChange(event.currentTarget.value)}
+        />
+      )}
+      {error}
+    </label>
+  );
+}

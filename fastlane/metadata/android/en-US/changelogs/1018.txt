@@ -1,0 +1,1 @@
+Removed the experimental Google Calendar integration and its Google Play Services dependency. Calendar connections use CalDAV.

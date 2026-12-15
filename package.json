@@ -1,0 +1,38 @@
+{
+  "name": "gtd-txt-app",
+  "version": "0.1.20",
+  "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "type": "module",
+  "engines": {
+    "node": "^22.18.0 || >=24.0.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test",
+    "build": "npm run typecheck && vite build",
+    "build:android-preview": "npm run typecheck && vite build --mode android-preview",
+    "preview": "vite preview --host 127.0.0.1",
+    "tauri": "tauri",
+    "check:design": "node scripts/check-design-guide.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.1",
+    "@tauri-apps/api": "^2.13.0",
+    "ical.js": "2.2.1",
+    "lucide-react": "^1.89.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "timezones-ical-library": "2.3.2"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "5.2.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  }
+}

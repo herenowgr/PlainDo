@@ -1,0 +1,137 @@
+name: Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: Full commit SHA approved for this build
+        required: true
+        type: string
+      publish_apk:
+        description: Sign and make the APKs available from this run
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ANDROID_NDK_VERSION: '28.2.13676358'
+      ANDROID_BUILD_TOOLS_VERSION: '37.0.0'
+      RUSTUP_TOOLCHAIN: '1.100.1'
+    steps:
+      - name: Confirm the reviewed commit
+        shell: bash
+        env:
+          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"
+          test "$REVIEWED_SHA" = "$GITHUB_SHA"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android and Rust
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev patchelf
+          sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+          test -x "$sdkmanager"
+          "$sdkmanager" --licenses <<< "$(printf 'y\n%.0s' {1..100})"
+          "$sdkmanager" "platforms;android-37.0" "build-tools;$ANDROID_BUILD_TOOLS_VERSION" "ndk;$ANDROID_NDK_VERSION"
+          ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          printf 'NDK_HOME=%s\nANDROID_NDK_HOME=%s\n' "$ndk" "$ndk" >> "$GITHUB_ENV"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustup target add aarch64-linux-android x86_64-linux-android
+
+      - name: Test and build the Android release
+        shell: bash
+        run: |
+          echo '497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  src-tauri/gen/android/gradle/wrapper/gradle-wrapper.jar' | sha256sum --check
+          npm ci
+          npm test
+          cargo test --locked --manifest-path src-tauri/Cargo.toml -p plaindo-journal
+          npm run tauri -- android build --ci --apk --target aarch64 x86_64 --split-per-abi
+          git diff --exit-code -- package-lock.json src-tauri/Cargo.lock
+
+      - name: Verify the release APKs
+        shell: bash
+        run: |
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS_VERSION"
+          build="src-tauri/gen/android/app/build/outputs/apk"
+          for pair in arm64:arm64-v8a x86_64:x86_64; do
+            variant="${pair%:*}"
+            abi="${pair#*:}"
+            apk="$build/$variant/release/app-$variant-release-unsigned.apk"
+            badging="$("$tools/aapt" dump badging "$apk")"
+            grep -q "^package: name='com.gtdtxt.app' " <<< "$badging"
+            grep -Eq "^native-code: '$abi'[[:space:]]*$" <<< "$badging"
+            if grep -q '^application-debuggable' <<< "$badging"; then
+              echo 'Refusing to distribute a debuggable APK.' >&2
+              exit 1
+            fi
+            manifest="$("$tools/aapt" dump xmltree "$apk" AndroidManifest.xml)"
+            grep -Eq 'android:usesCleartextTraffic\(0x[0-9a-f]+\)=\(type 0x12\)0x0[[:space:]]*$' <<< "$manifest"
+            "$tools/zipalign" -c -P 16 4 "$apk"
+          done
+
+      - name: Sign and verify the APKs
+        if: inputs.publish_apk
+        shell: bash
+        env:
+          ANDROID_RELEASE_KEYSTORE: ${{ secrets.ANDROID_RELEASE_KEYSTORE }}
+          ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          : "${ANDROID_RELEASE_KEYSTORE:?Android release keystore is missing}"
+          : "${ANDROID_RELEASE_STORE_PASSWORD:?Android release keystore password is missing}"
+          : "${ANDROID_RELEASE_KEY_ALIAS:?Android release key alias is missing}"
+          : "${ANDROID_RELEASE_KEY_PASSWORD:?Android release key password is missing}"
+          umask 077
+          key="$(mktemp "$RUNNER_TEMP/plaindo-signing.XXXXXX")"
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$ANDROID_RELEASE_KEYSTORE" | base64 --decode > "$key"
+          unset ANDROID_RELEASE_KEYSTORE
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS_VERSION"
+          build="src-tauri/gen/android/app/build/outputs/apk"
+          output="$RUNNER_TEMP/plaindo-release"
+          mkdir -p "$output"
+          for variant in arm64 x86_64; do
+            apk="$output/PlainDo-$variant.apk"
+            "$tools/apksigner" sign --ks "$key" --ks-key-alias "$ANDROID_RELEASE_KEY_ALIAS" \
+              --ks-pass env:ANDROID_RELEASE_STORE_PASSWORD --key-pass env:ANDROID_RELEASE_KEY_PASSWORD \
+              --out "$apk" "$build/$variant/release/app-$variant-release-unsigned.apk"
+            "$tools/apksigner" verify --verbose --print-certs "$apk"
+            "$tools/zipalign" -c -P 16 4 "$apk"
+          done
+          cd "$output"
+          sha256sum PlainDo-arm64.apk PlainDo-x86_64.apk > SHA256SUMS.txt
+
+      - name: Make signed APKs available from this run
+        if: inputs.publish_apk
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: PlainDo-Android-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/plaindo-release/*.apk
+            ${{ runner.temp }}/plaindo-release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7

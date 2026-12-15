@@ -1,0 +1,5 @@
+PlainDo is a Getting Things Done app for Android. Capture tasks in your Inbox and see what you can do now in Next Actions. Your lists are ordinary plain-text files in the GTD.txt format.
+
+Organize actions into projects, track dependencies and waiting items, and filter by context, time or energy. Use reusable checklists, repeating actions and ticklers to handle work that comes up again.
+
+Keep your lists in a folder on your device or sync them with your own WebDAV server. Connect CalDAV accounts to see calendar events alongside your lists. The app works offline and needs no PlainDo account.

@@ -1,0 +1,22 @@
+/* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
+.help-intro { margin: 0; }
+.help-topics { display: grid; min-width: 0; }
+.help-topic { border-bottom: 1px solid var(--line); min-width: 0; }
+.help-topic:first-child { border-top: 1px solid var(--line); }
+.help-topic > summary {
+  display: list-item;
+  min-height: 48px;
+  align-content: center;
+  cursor: pointer;
+}
+.help-topic > summary h2 { display: inline; margin: 0; font-size: 1.125rem; font-weight: 500; }
+.help-topic-body { display: grid; gap: 8px; padding-block: 4px 16px; min-width: 0; overflow-wrap: anywhere; }
+.help-topic-body p, .help-topic-body ul, .help-topic-body dl { margin: 0; }
+.help-topic-body ul { padding-inline-start: 24px; }
+.help-lists { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; }
+.help-lists dt { font-weight: 500; }
+.help-lists dd { margin: 0; color: var(--muted); }
+@media (max-width: 360px) {
+  .help-lists { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .help-lists dd { margin-block-end: 8px; }
+}

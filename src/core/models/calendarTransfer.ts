@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { collectionFiles } from './document.ts';
+import type { CollectionFile } from './document.ts';
+
+type TransferAccount = { endpoint: string; username: string };
+type TransferRecord = { file: CollectionFile; raw: string };
+type TransferEvent = { calendar: string; url: string; data: string };
+
+export type CalendarTransfer = {
+  id: string;
+  account: TransferAccount;
+  title: string;
+  record: TransferRecord;
+  event: TransferEvent;
+} & (
+  | { direction: 'to-calendar'; removal?: number }
+  | { direction: 'to-list'; addition: number; sourceTag: string }
+);
+
+export function isCalendarTransfer(value: unknown): value is CalendarTransfer {
+  const item = value as CalendarTransfer | null;
+  return !!item && typeof item.id === 'string' && typeof item.title === 'string' &&
+    typeof item.account?.endpoint === 'string' && typeof item.account.username === 'string' &&
+    collectionFiles.includes(item.record?.file) && typeof item.record.raw === 'string' &&
+    typeof item.event?.calendar === 'string' && typeof item.event.url === 'string' && typeof item.event.data === 'string' &&
+    (item.direction === 'to-calendar' ? item.removal === undefined || Number.isSafeInteger(item.removal)
+      : item.direction === 'to-list' && Number.isSafeInteger(item.addition) && typeof item.sourceTag === 'string');
+}
+
+export function sameTransferAccount(first: TransferAccount, second: TransferAccount) {
+  return first.endpoint === second.endpoint && first.username === second.username;
+}

@@ -1,0 +1,71 @@
+/* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
+.attachment-controls,
+.attachment-panel {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.attachment-panel {
+  margin: 0 0 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.attachment-panel label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.attachment-panel input {
+  min-height: 48px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--field-border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.attachment-panel p { margin: 0; }
+.attachment-picker {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  border: 0;
+  color: var(--text);
+  background: var(--background);
+}
+.attachment-picker-content { display: grid; gap: 12px; max-width: 42rem; margin-inline: auto; }
+.attachment-picker-content > p { margin: 0; }
+.attachment-picker-content .folder-navigation-header:has(> .folder-location:only-child) { padding-block: 4px; }
+.editor-file { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.editor-files-heading { margin: 0; font-size: 1rem; }
+.record-file { display: grid; min-width: 0; }
+.record-file > .text-button { justify-content: start; padding-inline: 0; max-width: 100%; text-align: start; }
+.record-file > .record-checklist-link { font-size: .875rem; font-weight: 450; overflow-wrap: anywhere; }
+.record-checklist-link svg { flex: none; }
+.attachment-actions summary { min-height: 48px; align-content: center; cursor: pointer; }
+.compact-dialog.attachment-destination { overflow: hidden; }
+.attachment-destination[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  max-block-size: min(80dvh, calc(var(--workspace-height, 100dvh) - 32px));
+}
+.attachment-destination h2 { margin: 0; }
+.attachment-destination-body { padding: 4px; margin: -4px; overflow-y: auto; overflow-wrap: anywhere; }
+.attachment-destination-options { gap: 4px 8px; }
+.attachment-destination-options > button:first-child { padding-inline-start: 0; }
+.attachment-destination footer .record-controls { justify-content: flex-end; }
+.attachment-destination footer > p { margin-block-end: 8px; }
