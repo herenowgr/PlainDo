@@ -21,7 +21,7 @@ export function AppearanceSettings({ desktop = false }: { desktop?: boolean }) {
         <option value="system">System</option>
         <option value="light">Light</option>
         <option value="dark">Dark</option>
-        <option value="amoled">{desktop ? 'True black' : 'AMOLED Black'}</option>
+        <option value="amoled">{desktop ? 'True black' : 'True Black'}</option>
       </Select>
     </label>
     {problem && <><p className="error" role="alert">{problem}</p>
