@@ -2,14 +2,14 @@
 :root {
   font-family: "Inter Variable", "Noto Sans", system-ui, sans-serif;
   color-scheme: light;
-  --background: #f3f3f5;
+  --background: #fafafa;
   --surface: #fff;
-  --text: #23242a;
-  --muted: #585b67;
+  --text: #20232b;
+  --muted: #555d6d;
   --line: #d5d9e0;
   --field-border: #7c8596;
   --link: #245caa;
-  --action: #2867ba;
+  --action: #245caa;
   --danger: #a8262b;
   --list-icon: #596577;
   --text-due: #a92532;
@@ -20,14 +20,13 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --background: #17171a;
-  --surface: #242428;
-  --text: #f0f0f3;
-  --muted: #b6b7c1;
-  --line: #3d3d44;
+  --background: #18181b;
+  --surface: #1d1d21;
+  --text: #f2f2f4;
+  --muted: #b2b2bc;
+  --line: #39393f;
   --field-border: #777984;
-  --link: #8dbaff;
-  --action: #2f70c4;
+  --link: #a9c5ff;
   --danger: #ff9a9e;
   --list-icon: #a8b1bf;
   --text-due: #ff8795;
@@ -38,8 +37,7 @@
 
 :root[data-appearance="amoled"] {
   --background: #000;
-  --surface: #151519;
-  --line: #35353b;
+  --surface: #121216;
 }
 
 * { box-sizing: border-box; }
