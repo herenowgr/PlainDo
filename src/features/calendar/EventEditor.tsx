@@ -13,9 +13,9 @@ import { useCalendarTransfers } from './CalendarTransferContext.tsx';
 import { useCalendar } from './CalendarContext.tsx';
 import { pickAndroidTime, supportsAndroidCalendar } from '../../platform/androidCalendar.ts';
 import { canMoveCalendarEvent, fitsAndroidCalendar } from '../../sync/caldav/moves.ts';
+import { ReminderFields } from './ReminderFields.tsx';
 
 const frequencies = { DAILY: 'Daily', WEEKLY: 'Weekly', MONTHLY: 'Monthly', YEARLY: 'Yearly' } as const;
-const alarms = [[5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [1_440, '1 day']] as const;
 type Scope = 'series' | 'instance';
 const eventDateLabel = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
 
@@ -75,7 +75,6 @@ export function EventEditor({ account, event, date, onCancel, onSave, saveEvent,
   const calendar = account.calendars.find(({ url }) => url === (event?.source.calendar ?? drafts.series.calendar));
   const restriction = event && eventEditRestriction(event, calendar);
   const editing = !restriction;
-  const android = isAndroidCalendarAddress(draft.calendar);
   const moving = !!event && draft.calendar !== event.source.calendar;
 
   function fail(message: string) {
@@ -206,13 +205,8 @@ export function EventEditor({ account, event, date, onCancel, onSave, saveEvent,
         <summary>More details</summary>
         <div className="editor">
           {!draft.allDay && <ZoneField value={draft.zone} onChange={(zone) => update({ zone })} />}
-          {scope === 'series' && !android && !moving && <RepeatField value={draft.repeat} onChange={(repeat) => update({ repeat })} />}
-          {android && draft.repeat && <p className="calendar-source-label">Choose a CalDAV calendar to keep this repetition.</p>}
-          <label>Reminder<Select label="Reminder" value={draft.alarm} onChange={(alarm) => update({ alarm })}>
-            <option value="">None</option>
-            {alarms.map(([minutes, label]) => <option key={minutes} value={minutes}>{label} before</option>)}
-            {draft.alarm && !alarms.some(([minutes]) => String(minutes) === draft.alarm) && <option value={draft.alarm}>Existing reminder</option>}
-          </Select></label>
+          {scope === 'series' && !moving && <RepeatField value={draft.repeat} onChange={(repeat) => update({ repeat })} />}
+          <ReminderFields key={scope} value={draft.alarm} onChange={(alarm) => update({ alarm })} />
           <label>Location<input value={draft.location} onChange={(e) => update({ location: e.currentTarget.value })} /></label>
           <label>Notes<textarea value={draft.notes} rows={3} onChange={(e) => update({ notes: e.currentTarget.value })} /></label>
           <label>URL<input type="url" value={draft.url} onChange={(e) => update({ url: e.currentTarget.value })} /></label>

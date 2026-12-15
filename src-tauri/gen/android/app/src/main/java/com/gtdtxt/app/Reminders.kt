@@ -94,7 +94,7 @@ internal object Reminders {
             .map { event ->
                 val localStart = event.optString("localStart")
                 val minutes = event.optLong("minutesBefore")
-                val start = if (localStart.isNotEmpty() && minutes > 0) {
+                val start = if (localStart.isNotEmpty() && event.has("minutesBefore") && minutes >= 0) {
                     runCatching { localFormat.parse(localStart)?.time }.getOrNull()
                 } else null
                 event to (start?.minus(minutes * 60_000L) ?: event.getLong("at"))

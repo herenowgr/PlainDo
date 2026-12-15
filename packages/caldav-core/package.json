@@ -1,0 +1,26 @@
+{
+  "name": "caldav-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "engines": { "node": ">=20" },
+  "files": ["dist", "README.md"],
+  "exports": {
+    ".": { "plaindo-source": "./src/index.ts", "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./calendar": { "plaindo-source": "./src/calendarEvents.ts", "types": "./dist/calendarEvents.d.ts", "import": "./dist/calendarEvents.js" },
+    "./calendars": { "plaindo-source": "./src/calendars.ts", "types": "./dist/calendars.d.ts", "import": "./dist/calendars.js" },
+    "./discovery": { "plaindo-source": "./src/discovery.ts", "types": "./dist/discovery.d.ts", "import": "./dist/discovery.js" },
+    "./events": { "plaindo-source": "./src/events.ts", "types": "./dist/events.d.ts", "import": "./dist/events.js" },
+    "./offline": { "plaindo-source": "./src/offline.ts", "types": "./dist/offline.d.ts", "import": "./dist/offline.js" },
+    "./moves": { "plaindo-source": "./src/moves.ts", "types": "./dist/moves.d.ts", "import": "./dist/moves.js" },
+    "./etag": { "plaindo-source": "./src/etag.ts", "types": "./dist/etag.d.ts", "import": "./dist/etag.js" },
+    "./transfers": { "plaindo-source": "./src/transfers.ts", "types": "./dist/transfers.d.ts", "import": "./dist/transfers.js" }
+  },
+  "dependencies": {
+    "gtdtxt-core": "0.1.0",
+    "ical.js": "2.2.1",
+    "saxes": "5.0.1",
+    "timezones-ical-library": "2.3.2"
+  }
+}

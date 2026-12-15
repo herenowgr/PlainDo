@@ -283,15 +283,139 @@ class AndroidCalendarPlugin(private val activity: Activity) : Plugin(activity) {
     private fun lookup(calendar: Long, key: String): JSONObject? {
         val row = key.removePrefix("android-").toLongOrNull()?.takeIf { key.startsWith("android-") }
         val matches = if (row != null) events(calendar, " AND ${E._ID} = ?", listOf(row.toString()))
-            else events(calendar, " AND ${E.CUSTOM_APP_PACKAGE} = ? AND ${E.CUSTOM_APP_URI} = ?",
+            else events(calendar, " AND ${E.CUSTOM_APP_PACKAGE} = ? AND ${E.CUSTOM_APP_URI} = ? AND ${E.ORIGINAL_INSTANCE_TIME} IS NULL",
                 listOf(activity.packageName, marker + key))
         check(matches.length() <= 1)
         return matches.optJSONObject(0)?.takeIf { it.getString("key") == key }
     }
 
-    private fun get(calendar: Long, key: String): JSObject {
-        val event = lookup(calendar, key)
-        return JSObject().put("status", if (event == null) 404 else 200).put("event", event)
+    private data class EventSeries(val master: JSONObject, val exceptions: List<JSONObject>) {
+        val etag: String
+            get() {
+                if (exceptions.isEmpty()) return master.getString("etag")
+                val tags = listOf(master.getString("etag")) + exceptions.map { it.getString("etag") }.sorted()
+                return tags.joinToString(":", prefix = "\"", postfix = "\"") { it.trim('"') }
+            }
+
+        fun result(status: Int) = JSObject().put("status", status).put("event", master)
+            .put("exceptions", JSONArray(exceptions)).put("etag", etag)
+    }
+
+    private fun exceptionSelection(master: JSONObject): Pair<String, List<String>> =
+        if (master.isNull(E._SYNC_ID)) "${E.ORIGINAL_ID} = ?" to listOf(master.getString(E._ID))
+        else "(${E.ORIGINAL_ID} = ? OR ${E.ORIGINAL_SYNC_ID} = ?)" to
+            listOf(master.getString(E._ID), master.getString(E._SYNC_ID))
+
+    private fun series(calendar: Long, key: String): EventSeries? {
+        val master = lookup(calendar, key)?.takeIf { it.isNull(E.ORIGINAL_INSTANCE_TIME) } ?: return null
+        val (selection, args) = exceptionSelection(master)
+        val related = events(calendar, " AND $selection", args)
+        return EventSeries(master, (0 until related.length()).map { related.getJSONObject(it) })
+    }
+
+    private fun get(calendar: Long, key: String): JSObject =
+        series(calendar, key)?.result(200) ?: JSObject().put("status", 404)
+
+    private fun savedAlarms(event: JSONObject?): List<Pair<Int, Int>> {
+        val values = event?.getJSONArray("reminders") ?: return emptyList()
+        return (0 until values.length()).map { index ->
+            val alarm = values.getJSONObject(index)
+            alarm.getInt("minutes") to alarm.getInt("method")
+        }
+    }
+
+    private fun assertEvent(operations: MutableList<ContentProviderOperation>, event: JSONObject, calendar: Long) {
+        val row = event.getLong(E._ID)
+        val assertion = ContentProviderOperation.newAssertQuery(ContentUris.withAppendedId(E.CONTENT_URI, row))
+            .withSelection(eventSelection, arrayOf(calendar.toString())).withExpectedCount(1)
+        for (column in eventColumns) {
+            assertion.withValue(column, if (event.isNull(column)) null else event.getString(column))
+        }
+        operations.add(assertion.build())
+        val alarms = savedAlarms(event)
+        operations.add(ContentProviderOperation.newAssertQuery(R.CONTENT_URI)
+            .withSelection("${R.EVENT_ID} = ?", arrayOf(row.toString())).withExpectedCount(alarms.size).build())
+        for ((alarm, count) in alarms.groupingBy { it }.eachCount()) {
+            operations.add(ContentProviderOperation.newAssertQuery(R.CONTENT_URI)
+                .withSelection("${R.EVENT_ID} = ? AND ${R.MINUTES} = ? AND ${R.METHOD} = ?",
+                    arrayOf(row.toString(), alarm.first.toString(), alarm.second.toString()))
+                .withExpectedCount(count).build())
+        }
+    }
+
+    private fun eventValues(event: Map<*, *>) = ContentValues().apply {
+        put(E.TITLE, event["title"] as String)
+        put(E.DESCRIPTION, event["notes"] as? String)
+        put(E.EVENT_LOCATION, event["location"] as? String)
+        put(E.DTSTART, (event["start"] as Number).toLong())
+        val recurring = event["repeat"] != null || event["recurrenceDates"] != null
+        put(E.DTEND, if (recurring) null else (event["end"] as Number).toLong())
+        put(E.DURATION, event["duration"] as? String)
+        put(E.ALL_DAY, if (event["allDay"] == true) 1 else 0)
+        put(E.EVENT_TIMEZONE, event["zone"] as String)
+        put(E.EVENT_END_TIMEZONE, event["endZone"] as String)
+        put(E.RRULE, event["repeat"] as? String)
+        put(E.RDATE, event["recurrenceDates"] as? String)
+        put(E.EXRULE, event["exclusionRule"] as? String)
+        put(E.EXDATE, event["exclusionDates"] as? String)
+        if (event["cancelled"] == true) put(E.STATUS, E.STATUS_CANCELED)
+    }
+
+    private fun writeAlarms(
+        operations: MutableList<ContentProviderOperation>, event: Map<*, *>, current: JSONObject?,
+        insertAt: Int, inherited: Boolean = false
+    ) {
+        val minutes = (event["reminders"] as List<*>).map { (it as Number).toInt() }.sorted()
+        require(minutes.all { it >= 0 })
+        if (!inherited && minutes == savedAlarms(current).map { it.first }.sorted()) return
+        val row = current?.getLong(E._ID)
+        if (row != null || inherited) {
+            val delete = ContentProviderOperation.newDelete(R.CONTENT_URI)
+                .withSelection("${R.EVENT_ID} = ?", arrayOf(row?.toString() ?: "0"))
+            if (row == null) delete.withSelectionBackReference(0, insertAt)
+            operations.add(delete.build())
+        }
+        for (minute in minutes) {
+            val alarm = ContentProviderOperation.newInsert(R.CONTENT_URI)
+                .withValue(R.MINUTES, minute).withValue(R.METHOD, R.METHOD_ALERT)
+            if (row == null) alarm.withValueBackReference(R.EVENT_ID, insertAt) else alarm.withValue(R.EVENT_ID, row)
+            operations.add(alarm.build())
+        }
+    }
+
+    private fun writeExceptions(
+        operations: MutableList<ContentProviderOperation>, series: EventSeries, requested: List<Map<*, *>>
+    ) {
+        val existing = series.exceptions.associateBy { it.getLong(E.ORIGINAL_INSTANCE_TIME) }
+        val wanted = requested.associateBy { (it["originalStart"] as Number).toLong() }
+        require(existing.size == series.exceptions.size && wanted.size == requested.size)
+        for ((time, old) in existing) {
+            if (time !in wanted) operations.add(ContentProviderOperation.newDelete(
+                ContentUris.withAppendedId(E.CONTENT_URI, old.getLong(E._ID))).withExpectedCount(1).build())
+        }
+        for ((time, next) in wanted) {
+            val old = existing[time]
+            val values = eventValues(next)
+            if (old == null) {
+                values.put(E.ORIGINAL_INSTANCE_TIME, time)
+                values.remove(E.DTEND)
+                val elapsed = (next["end"] as Number).toLong() - (next["start"] as Number).toLong()
+                values.put(E.DURATION, if (next["allDay"] == true) "P${elapsed / 86_400_000}D" else "PT${elapsed / 1000}S")
+                val insertAt = operations.size
+                operations.add(ContentProviderOperation.newInsert(
+                    ContentUris.withAppendedId(E.CONTENT_EXCEPTION_URI, series.master.getLong(E._ID)))
+                    .withValues(values).build())
+                writeAlarms(operations, next, null, insertAt, inherited = true)
+            } else {
+                if (values.keySet().any { column ->
+                    values.getAsString(column) != if (old.isNull(column)) null else old.getString(column)
+                }) {
+                    operations.add(ContentProviderOperation.newUpdate(ContentUris.withAppendedId(E.CONTENT_URI, old.getLong(E._ID)))
+                        .withValues(values).withExpectedCount(1).build())
+                }
+                writeAlarms(operations, next, old, operations.size)
+            }
+        }
     }
 
     private fun change(args: AndroidCalendarArgs): JSObject {
@@ -299,17 +423,13 @@ class AndroidCalendarPlugin(private val activity: Activity) : Plugin(activity) {
         if (!write) throw SecurityException()
         val destination = requireCalendar(args)
         if (destination.access < C.CAL_ACCESS_CONTRIBUTOR) return result(403)
-        val current = lookup(args.calendar, args.key)
+        val before = series(args.calendar, args.key)
+        val current = before?.master
         if (current == null && args.action == "delete") return result(404)
-        if (current?.optString("etag") != args.etag) return result(412)
-        if (current != null) {
-            val id = current.getString(E._ID)
-            val parentSync = if (current.isNull(E._SYNC_ID)) "" else " OR ${E.ORIGINAL_SYNC_ID} = ?"
-            val parents = if (parentSync.isEmpty()) listOf(id) else listOf(id, current.getString(E._SYNC_ID))
-            if (current.optString("invitation") == "1" || !current.isNull(E.ORIGINAL_INSTANCE_TIME) ||
-                listOf(E.RRULE, E.RDATE, E.EXRULE, E.EXDATE).any { !current.isNull(it) && current.getString(it).isNotEmpty() } ||
-                events(args.calendar, " AND (${E.ORIGINAL_ID} = ?$parentSync)", parents).length() > 0) return result(403)
-        }
+        if (before?.etag != args.etag) return result(412)
+        if (before != null && (listOf(before.master) + before.exceptions).any {
+            it.optString("invitation") == "1" || it.optString(E.HAS_EXTENDED_PROPERTIES) == "1"
+        }) return result(403)
 
         val operations = arrayListOf<ContentProviderOperation>()
         val calendarAssertion = ContentProviderOperation.newAssertQuery(ContentUris.withAppendedId(C.CONTENT_URI, args.calendar))
@@ -318,44 +438,19 @@ class AndroidCalendarPlugin(private val activity: Activity) : Plugin(activity) {
         operations.add(calendarAssertion.build())
         val row = current?.getLong(E._ID)
         val uri = row?.let { ContentUris.withAppendedId(E.CONTENT_URI, it) }
-        val savedReminders = current?.getJSONArray("reminders")
-        val savedAlarms = savedReminders?.let { values ->
-            (0 until values.length()).map { index ->
-                val alarm = values.getJSONObject(index)
-                alarm.getInt("minutes") to alarm.getInt("method")
-            }
-        }.orEmpty()
-        if (current != null && uri != null) {
-            val assertion = ContentProviderOperation.newAssertQuery(uri)
-                .withSelection(eventSelection, arrayOf(args.calendar.toString())).withExpectedCount(1)
-            for (column in eventColumns) {
-                assertion.withValue(column, if (current.isNull(column)) null else current.getString(column))
-            }
-            operations.add(assertion.build())
-            operations.add(ContentProviderOperation.newAssertQuery(R.CONTENT_URI)
-                .withSelection("${R.EVENT_ID} = ?", arrayOf(row.toString())).withExpectedCount(savedAlarms.size).build())
-            for ((alarm, count) in savedAlarms.groupingBy { it }.eachCount()) {
-                operations.add(ContentProviderOperation.newAssertQuery(R.CONTENT_URI)
-                    .withSelection("${R.EVENT_ID} = ? AND ${R.MINUTES} = ? AND ${R.METHOD} = ?",
-                        arrayOf(row.toString(), alarm.first.toString(), alarm.second.toString()))
-                    .withExpectedCount(count).build())
-            }
+        if (before != null) {
+            assertEvent(operations, before.master, args.calendar)
+            val (selection, params) = exceptionSelection(before.master)
+            operations.add(ContentProviderOperation.newAssertQuery(E.CONTENT_URI)
+                .withSelection("$eventSelection AND $selection", (listOf(args.calendar.toString()) + params).toTypedArray())
+                .withExpectedCount(before.exceptions.size).build())
+            for (exception in before.exceptions) assertEvent(operations, exception, args.calendar)
         }
         if (args.action == "delete" && uri != null) {
             operations.add(ContentProviderOperation.newDelete(uri).withExpectedCount(1).build())
         } else {
             val event = requireNotNull(args.event)
-            val values = ContentValues().apply {
-                put(E.TITLE, event["title"] as String)
-                put(E.DESCRIPTION, event["notes"] as? String)
-                put(E.EVENT_LOCATION, event["location"] as? String)
-                put(E.DTSTART, (event["start"] as Number).toLong())
-                put(E.DTEND, (event["end"] as? Number)?.toLong())
-                put(E.DURATION, event["duration"] as? String)
-                put(E.ALL_DAY, if (event["allDay"] == true) 1 else 0)
-                put(E.EVENT_TIMEZONE, event["zone"] as String)
-                put(E.EVENT_END_TIMEZONE, event["endZone"] as String)
-                put(E.RRULE, event["repeat"] as? String)
+            val values = eventValues(event).apply {
                 if (uri == null) {
                     require(args.key.matches(Regex("[a-zA-Z0-9._-]{1,128}")) && !args.key.startsWith("android-"))
                     put(E.CALENDAR_ID, args.calendar)
@@ -365,30 +460,23 @@ class AndroidCalendarPlugin(private val activity: Activity) : Plugin(activity) {
                 }
             }
             val eventOperation = operations.size
-            operations.add(if (uri == null) ContentProviderOperation.newInsert(E.CONTENT_URI).withValues(values).build()
-                else ContentProviderOperation.newUpdate(uri).withValues(values).withExpectedCount(1).build())
-            val reminders = (event["reminders"] as? List<*>)?.map { (it as Number).toInt() }?.sorted()
-            if (reminders != null && reminders != savedAlarms.map { it.first }.sorted()) {
-                if (row != null) operations.add(ContentProviderOperation.newDelete(R.CONTENT_URI)
-                    .withSelection("${R.EVENT_ID} = ?", arrayOf(row.toString())).build())
-                for (minutes in reminders) {
-                    val alarm = ContentProviderOperation.newInsert(R.CONTENT_URI)
-                        .withValue(R.MINUTES, minutes).withValue(R.METHOD, R.METHOD_ALERT)
-                    if (row == null) alarm.withValueBackReference(R.EVENT_ID, eventOperation) else alarm.withValue(R.EVENT_ID, row)
-                    operations.add(alarm.build())
-                }
-            }
+            if (uri == null) operations.add(ContentProviderOperation.newInsert(E.CONTENT_URI).withValues(values).build())
+            else if (values.keySet().any { column ->
+                values.getAsString(column) != if (current.isNull(column)) null else current.getString(column)
+            }) operations.add(ContentProviderOperation.newUpdate(uri).withValues(values).withExpectedCount(1).build())
+            writeAlarms(operations, event, current, eventOperation)
+            val requested = (event["exceptions"] as List<*>).map { it as Map<*, *> }
+            if (before == null) require(requested.isEmpty()) else writeExceptions(operations, before, requested)
         }
         try {
             resolver.applyBatch(CalendarContract.AUTHORITY, operations)
         } catch (_: OperationApplicationException) {
-            if (lookup(args.calendar, args.key)?.optString("etag") != args.etag) return result(412)
+            if (series(args.calendar, args.key)?.etag != args.etag) return result(412)
             throw IllegalStateException()
         }
         generation.incrementAndGet()
         if (args.action == "delete") return result(204)
         requireCalendar(args)
-        val saved = checkNotNull(lookup(args.calendar, args.key))
-        return result(if (uri == null) 201 else 200).put("event", saved)
+        return checkNotNull(series(args.calendar, args.key)).result(if (uri == null) 201 else 200)
     }
 }

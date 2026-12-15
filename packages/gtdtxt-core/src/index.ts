@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 export { collectionFiles, contextsFile } from './models/document.ts';
 export type { CollectionFile, GtdRecord } from './models/document.ts';
-export { emptyCollection, isCalendarDate, readRecords } from './models/collection.ts';
+export { emptyCollection, isCalendarDate, localDate, readRecords } from './models/collection.ts';
 export type { Collection, LocatedRecord } from './models/collection.ts';
 export { contextNames, isSavedContext, readContexts, uniqueContexts, updateContextsText } from './models/contexts.ts';
 export { weeklyReview } from './models/weeklyReview.ts';

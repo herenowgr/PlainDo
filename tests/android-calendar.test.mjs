@@ -67,14 +67,23 @@ test('Android all-day dates remain exclusive on the provider and inclusive in th
   assert.equal(androidEventFields(data).end, Number(stored.dtend));
 });
 
-test('Android recurring events expand with their original wall time and stay read-only', () => {
+test('Android recurring events preserve their original wall time and can be edited', () => {
   const stored = { ...row, dtend: null, duration: 'PT3600S', rrule: 'FREQ=DAILY;COUNT=3' };
   const data = androidEventData(stored);
   const events = calendarOccurrences(resource(data), '2026-03-29', '2026-04-03');
   assert.deepEqual(events.map((event) => [event.date, event.draft.start, event.writable]), [
-    ['2026-03-30', '09:00', false], ['2026-03-31', '09:00', false], ['2026-04-01', '09:00', false],
+    ['2026-03-30', '09:00', true], ['2026-03-31', '09:00', true], ['2026-04-01', '09:00', true],
   ]);
-  assert.throws(() => androidEventFields(data), /standalone/u);
+  const series = androidEventFields(editCalendarEvent(events[0], 'series', { ...events[0].series, title: 'Updated series' }));
+  assert.equal(series.repeat, 'FREQ=DAILY;COUNT=3');
+  assert.equal(series.duration, 'PT3600S');
+  const changed = androidEventFields(editCalendarEvent(events[1], 'instance', { ...events[1].draft, title: 'Updated appearance', alarm: '0,5,90' }));
+  assert.equal(changed.title, row.title);
+  assert.equal(changed.exceptions[0].originalStart, Date.parse('2026-03-31T06:00:00Z'));
+  assert.deepEqual(changed.exceptions[0].reminders, [0, 5, 90]);
+  const removed = androidEventFields(editCalendarEvent(events[1], 'instance', null));
+  assert.match(removed.exclusionDates, /20260331T060000Z/u);
+  assert.equal(editCalendarEvent(events[0], 'series', null), null);
 });
 
 test('Android exclusions remove the matching recurring instances', () => {

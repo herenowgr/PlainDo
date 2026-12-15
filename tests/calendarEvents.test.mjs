@@ -9,6 +9,18 @@ const calendar = 'https://test.invalid/demo/';
 const resource = (data) => ({ calendar, url: calendar + 'series.ics', etag: '"v1"', data });
 const draft = (date, overrides) => ({ ...emptyEventDraft(date, calendar), title: 'Συνάντηση', zone: 'Europe/Athens', ...overrides });
 
+test('calendar reminders can fire at the start and before an occurrence beyond the notification horizon', async () => {
+  const series = resource(newCalendarEvent(draft('2027-04-02', { start: '09:00', end: '10:00', alarm: '0,10,100800' }), 'alarms'));
+  const [event] = calendarOccurrences(series, '2027-04-01', '2027-04-04');
+  assert.deepEqual(event.reminders.map(({ at, minutes }) => [new Date(at).toISOString(), minutes]), [
+    ['2027-04-02T06:00:00.000Z', 0], ['2027-04-02T05:50:00.000Z', 10], ['2027-01-22T06:00:00.000Z', 100800],
+  ]);
+  const feed = await collectCalendarFeed([series], '2027-01-01', '2027-03-01', new AbortController().signal, true);
+  assert.equal(feed.events[0].reminders.length, 3);
+  const changed = editCalendarEvent(event, 'series', { ...event.series, title: 'Changed' });
+  assert.equal(calendarOccurrences(resource(changed), '2027-04-01', '2027-04-04')[0].draft.alarm, '0,10,100800');
+});
+
 test('calendar feed preserves recurring events and can abandon work when leaving a view', async () => {
   const series = resource(newCalendarEvent(draft('2026-03-27', { repeat: 'FREQ=DAILY', alarm: '15' }), 'series'));
   const from = '2027-03-27';

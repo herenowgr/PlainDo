@@ -271,6 +271,19 @@ test('confirms an Open-Xchange rewrite without losing subsequent edits or trusti
   assert.deepEqual(deleted.requests.map(({ method }) => method), ['GET']);
 });
 
+test('matches reordered Open-Xchange reminders with server-assigned IDs and preserves an existing ID', () => {
+  const data = newCalendarEvent({ ...emptyEventDraft('2026-12-15', personal), title: 'Reminders', alarm: '0,10,60' }, 'alarm-multi');
+  const alarms = data.match(/BEGIN:VALARM\r\n.*?END:VALARM\r\n/gsu);
+  assert.equal(alarms.length, 3);
+  const previous = alarms[1].replace('BEGIN:VALARM\r\n', 'BEGIN:VALARM\r\nUID:existing\r\n');
+  const submitted = data.replace(alarms.join(''), [alarms[0], previous, alarms[2]].join(''));
+  const addUid = (alarm, suffix) => alarm.replace('BEGIN:VALARM\r\n', `BEGIN:VALARM\r\nUID:efc41273-059a-4a40-8da8-75a935ced01${suffix}\r\n`);
+  const received = data.replace(/PRODID:[^\r\n]+/u, 'PRODID:-//Open-Xchange//8.54.538//EN')
+    .replace(alarms.join(''), [addUid(alarms[2], 'a'), previous, addUid(alarms[0], 'b')].join(''));
+  assert.equal(matchesOpenXchangeWrite(received, submitted), true);
+  assert.equal(matchesOpenXchangeWrite(received.replace('UID:existing', 'UID:different'), submitted), false);
+});
+
 test('confirms an Open-Xchange event when the server assigns a UID to its reminder', async () => {
   const f = fixture();
   const draft = { ...emptyEventDraft('2026-12-15', personal), title: 'Reminder', zone: 'Europe/Athens', alarm: '5' };
@@ -438,30 +451,24 @@ test('BF-40: skips the calendar download while the collection version is unchang
   assert.ok((await f.store.read()).resources.some(({ data }) => data.includes('Second')));
 });
 
-test('a malformed REPORT entry retains its last valid copy and leaves the token eligible for retry', async (t) => {
+test('a malformed REPORT entry retains its last valid copy and leaves the token eligible for retry', async () => {
   const f = fixture();
-  const good = (id) => data(id, id).replace('END:VEVENT', 'DTSTART:20261214T100000Z\r\nEND:VEVENT');
+  const good = (id) => data(id, id).replace('END:VEVENT', 'DTSTART:20261214T100000Z\r\nEND:VEVENT').replaceAll('\r\n', '\n');
   const saved = { calendar: personal, url: calendarEventUrl(personal, 'first'), data: good('first') };
   await f.store.update((cache) => ({ ...cache, calendars: [personal], resources: [saved] }));
-  const element = (localName, children = [], textContent, namespaceURI = 'DAV:') => ({
-    localName, namespaceURI, children, textContent,
-  });
-  const response = (url, body) => element('response', [element('href', [], url), element('propstat', [
-    element('status', [], 'HTTP/1.1 200 OK'),
-    element('prop', [element('calendar-data', [], body, 'urn:ietf:params:xml:ns:caldav')]),
-  ])]);
+  const escapeXml = (value) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+  const response = (url, body) => `<d:response>${url ? `<d:href>${escapeXml(url)}</d:href>` : ''}<d:propstat>` +
+    `<d:status>HTTP/1.1 200 OK</d:status><d:prop><c:calendar-data>${escapeXml(body)}</c:calendar-data></d:prop>` +
+    '</d:propstat></d:response>';
   const second = calendarEventUrl(personal, 'second');
   let replies = [response(saved.url, 'invalid iCalendar'), response(second, good('second'))];
-  let xmlErrors = [];
-  const previous = globalThis.DOMParser;
-  globalThis.DOMParser = class {
-    parseFromString() {
-      return { documentElement: element('multistatus', replies), getElementsByTagNameNS: () => xmlErrors };
-    }
-  };
-  t.after(() => { if (previous) globalThis.DOMParser = previous; else delete globalThis.DOMParser; });
+  let invalidXml = false;
   let downloads = 0;
-  const transport = async () => { downloads++; return { status: 207, text: '<multistatus/>' }; };
+  const transport = async () => {
+    downloads++;
+    return { status: 207, text: invalidXml ? '<invalid>' :
+      `<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">${replies.join('')}</d:multistatus>` };
+  };
   const profile = { calendars: account.calendars.slice(0, 1) };
   const sync = () => syncCalendarCache(f.store, profile, transport, fetchCalendarEvents, async () => 'v2');
   assert.match((await sync()).join(' '), /incomplete calendar/);
@@ -479,18 +486,17 @@ test('a malformed REPORT entry retains its last valid copy and leaves the token 
   assert.equal((await f.store.read()).versions[personal], undefined);
 
   replies = [];
-  xmlErrors = [element('parsererror')];
+  invalidXml = true;
   assert.match((await sync()).join(' '), /did not return valid CalDAV discovery data/);
   assert.deepEqual((await f.store.read()).resources, resources);
 
-  xmlErrors = [];
-  replies = [element('response', [element('href', [], personal), element('status', [], 'HTTP/1.1 403 Forbidden')])];
+  invalidXml = false;
+  replies = [`<d:response><d:href>${personal}</d:href><d:status>HTTP/1.1 403 Forbidden</d:status></d:response>`];
   assert.match((await sync()).join(' '), /does not have permission/);
   assert.deepEqual((await f.store.read()).resources, resources);
 
   // An unidentifiable event can correspond to any cached entry. Keep the whole prior snapshot.
-  const unaddressed = response(saved.url, good('first'));
-  unaddressed.children.shift();
+  const unaddressed = response(undefined, good('first'));
   for (const invalid of [unaddressed, response(personal, good('first')), response(team + 'first.ics', good('first'))]) {
     replies = [invalid, response(second, good('third'))];
     assert.match((await sync()).join(' '), /incomplete calendar/);

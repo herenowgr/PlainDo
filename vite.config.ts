@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import { env } from 'node:process';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defaultClientConditions, defineConfig } from 'vite';
 
 const nativeDevHost = env.TAURI_DEV_HOST;
 
 export default defineConfig({
   plugins: [react()],
+  resolve: { conditions: ["plaindo-source", ...defaultClientConditions] },
   envPrefix: ['VITE_', 'TAURI_ENV_PLATFORM'],
   clearScreen: false,
   server: {

@@ -140,7 +140,9 @@ export async function fetchAndroidEvents(account: CalendarAccount, calendar: str
     try {
       const related = [...(exceptions.get(`id:${row._id}`) ?? []),
         ...(row._sync_id ? exceptions.get(`sync:${row._sync_id}`) ?? [] : [])];
-      resources.push({ url, calendar, etag: row.etag, data: androidEventData(row, related),
+      resources.push({ url, calendar, etag: related.length
+        ? `"${[row.etag, ...related.map(({ etag }) => etag).sort()].map((value) => value.slice(1, -1)).join(':')}"`
+        : row.etag, data: androidEventData(row, related),
         restrictTransfer: row.hasExtendedProperties === '1' || !!row.eventColor ||
           (row.accessLevel !== null && row.accessLevel !== '0') ||
           (row.availability !== null && row.availability !== '0') });
@@ -156,11 +158,11 @@ export const androidEventTransport = (account: CalendarAccount): EventTransport 
   const key = decodeURIComponent(new URL(url).pathname.split('/').at(-1)?.replace(/\.ics$/u, '') ?? '');
   if (calendarEventUrl(calendar, key) !== url) throw new Error('Invalid Android event address.');
   requireConnection(account);
-  const response = await native<{ status: number; event?: AndroidEvent }>({
+  const response = await native<{ status: number; event?: AndroidEvent; exceptions?: AndroidEvent[]; etag?: string }>({
     action: method === 'GET' ? 'get' : method === 'PUT' ? 'put' : 'delete',
     ...deviceCalendar(account, calendar), key, etag: request.etag,
     ...(method === 'PUT' ? { event: androidEventFields(request.body) } : {}),
   });
   const row = response.event;
-  return { status: response.status, text: row ? androidEventData(row) : undefined, etag: row?.etag };
+  return { status: response.status, text: row ? androidEventData(row, response.exceptions) : undefined, etag: response.etag ?? row?.etag };
 };

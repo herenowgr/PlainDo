@@ -136,6 +136,11 @@
   width: 100%;
 }
 .calendar-fields > label { align-content: start; }
+.calendar-reminder-fields { display: grid; gap: 12px; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
+.calendar-reminder-fields legend { margin-bottom: 4px; font-size: .875rem; color: var(--muted); }
+.calendar-reminder-fields > .text-button { justify-self: start; min-height: 48px; }
+.calendar-reminder-row { display: grid; gap: 8px; min-width: 0; }
+.calendar-reminder-row :is(.desktop-native-select, input) { width: 100%; }
 .calendar-view-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 8px 12px; }
 .calendar-view-actions label { display: grid; gap: 4px; flex: 1 1 10rem; min-width: 0; font-size: .875rem; }
 .calendar-view-actions input {

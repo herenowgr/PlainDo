@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import { isAndroidCalendarAddress, matchesAndroidWrite } from '../calendar/androidEvents.ts';
-import { removeTransferredRecord, transferableRecord } from '../application/calendarTransfers.ts';
+import { removeTransferredRecord } from '../application/calendarTransfers.ts';
 import { canWriteCalendar } from '../calendar/calendars.ts';
 import type { CalendarAccount } from '../calendar/calendars.ts';
 import type { EventResource } from '../calendar/events.ts';
@@ -8,10 +8,11 @@ import { sameTransferAccount } from '../core/models/calendarTransfer.ts';
 import type { CalendarTransfer } from '../core/models/calendarTransfer.ts';
 import { collectionFiles } from '../core/models/document.ts';
 import type { Collection } from '../core/models/collection.ts';
-import { parseDocument, parseRecord } from '../core/parser/parseDocument.ts';
+import { matchingRecord, checkRemovedRecord, transferableRecord, matchesTransferDestination, confirmCalendarDestination, removeVerifiedCalendarSource } from 'caldav-core/transfers';
+import { parseRecord } from '../core/parser/parseDocument.ts';
 import { advanceJournal } from '../repository/localJournal.ts';
 import type { JournalDocument, JournalStore } from '../repository/localJournal.ts';
-import { changeCalendarEvent, createCalendarEvent, matchesOpenXchangeWrite, readCalendarEvent, sameCalendarData } from './caldav/events.ts';
+import { matchesOpenXchangeWrite, readCalendarEvent, sameCalendarData } from './caldav/events.ts';
 import type { EventTransport } from './caldav/events.ts';
 import type { CalendarCache } from './caldav/offline.ts';
 import { fetchFile } from './webdav/client.ts';
@@ -33,24 +34,8 @@ function calendarFor(destination: CalendarDestination, transfer: CalendarTransfe
   return calendar && sameTransferAccount(transfer.account, calendar.account) ? calendar : undefined;
 }
 
-function matchingRecord(text: string, transfer: CalendarTransfer) {
-  const matches = parseDocument(text).lines.filter(({ raw }) => raw === transfer.record.raw);
-  if (matches.length > 1) throw new Error('The transfer record is ambiguous in its list.');
-  return matches.length === 1;
-}
-
-function checkRemovedRecord(text: string, transfer: CalendarTransfer) {
-  if (matchingRecord(text, transfer)) throw new Error('The original record is still on WebDAV. Review its sync status.');
-  const id = parseRecord(transfer.record.raw)?.metadata.find(({ key }) => key === 'id')?.value;
-  if (id && parseDocument(text).lines.some(({ record }) => record?.metadata.some(({ key, value }) => key === 'id' && value === id))) {
-    throw new Error('The original record changed on WebDAV. It has been preserved.');
-  }
-}
-
-function expectedEvent(remote: EventResource, transfer: CalendarTransfer) {
-  return sameCalendarData(remote.data, transfer.event.data) || (transfer.direction === 'to-calendar' &&
-    (isAndroidCalendarAddress(transfer.event.calendar) ? matchesAndroidWrite(remote.data, transfer.event.data)
-      : matchesOpenXchangeWrite(remote.data, transfer.event.data)));
+function writeMatcher(calendar: string) {
+  return isAndroidCalendarAddress(calendar) ? matchesAndroidWrite : matchesOpenXchangeWrite;
 }
 
 async function updateTransfer(
@@ -97,7 +82,7 @@ async function advanceTransfer(
   if (!remoteList) throw new Error('The list is unavailable on WebDAV.');
   const recordPresent = matchingRecord(remoteList.text, transfer);
   const read = () => readCalendarEvent(calendar.transport, event.calendar, event.url);
-  let remote = await read();
+  const remote = await read();
   const complete = () => updateTransfer(store, transfer, (current) => advanceJournal(current, {
     calendarTransfers: current.calendarTransfers?.filter((item) => item.id !== id),
   }), receive);
@@ -106,35 +91,22 @@ async function advanceTransfer(
     if (!recordPresent || !matchingRecord(journal.snapshot.collection[file], transfer)) {
       throw new Error('WebDAV did not confirm the intended destination record. The original event has been kept.');
     }
-    if (!remote) {
-      await calendar.storeReceipt(event.url, null);
-      calendar.refresh();
-      return complete();
-    }
-    if (remote.etag !== transfer.sourceTag || !expectedEvent(remote, transfer)) {
-      throw new Error('The original calendar event changed. It has been preserved.');
-    }
-    await changeCalendarEvent(calendar.transport, remote, null);
-    if (await read()) throw new Error('Calendar has not confirmed that the original event was removed.');
+    await removeVerifiedCalendarSource(calendar.transport, event, transfer.sourceTag, remote);
     await calendar.storeReceipt(event.url, null);
     calendar.refresh();
     return complete();
   }
 
   if (transfer.removal !== undefined) {
-    if (!remote || !expectedEvent(remote, transfer)) throw new Error('The destination event changed after the list move began.');
+    if (!remote || !matchesTransferDestination(remote, event, writeMatcher(event.calendar))) throw new Error('The destination event changed after the list move began.');
     checkRemovedRecord(remoteList.text, transfer);
     return complete();
   }
   if (!recordPresent) throw new Error('WebDAV did not confirm the original list record. It has been preserved.');
   transferableRecord(journal.snapshot.collection, record, transfer.omitTaskFields);
-  if (!remote) {
-    // The transfer itself is the durable queue. Stopping it leaves no independent event write to resume.
-    await createCalendarEvent(calendar.transport, event.calendar, id, event.data);
-    remote = await read();
-  }
-  if (!remote || !expectedEvent(remote, transfer)) throw new Error('The destination calendar did not confirm the intended event.');
-  await calendar.storeReceipt(event.url, remote);
+  // The transfer itself is the durable queue. Stopping it leaves no independent event write to resume.
+  const saved = await confirmCalendarDestination(calendar.transport, event, id, remote, writeMatcher(event.calendar));
+  await calendar.storeReceipt(event.url, saved);
   calendar.refresh();
   await updateTransfer(store, transfer, (current) => removeTransferredRecord(current, transfer), receive);
 }
@@ -150,7 +122,7 @@ export async function verifyCalendarDestinations(
     }
     const { url, calendar: collection } = transfer.event;
     const destination = await readCalendarEvent(calendar.transport, collection, url);
-    if (!destination || !expectedEvent(destination, transfer)) {
+    if (!destination || !matchesTransferDestination(destination, transfer.event, writeMatcher(collection))) {
       throw new Error('Calendar did not confirm the intended event. The original list record has been kept.');
     }
     const id = parseRecord(transfer.record.raw)?.metadata.find(({ key }) => key === 'id')?.value;

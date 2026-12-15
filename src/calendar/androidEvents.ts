@@ -25,7 +25,7 @@ function writeTime(root: Component, event: Component, name: string, millis: numb
   const property = event.addPropertyWithValue(name, value);
   if (local) {
     property.setParameter('tzid', timezone.tzid);
-    if (name !== 'recurrence-id') property.setParameter('x-plaindo-instant', instant.toISOString());
+    property.setParameter('x-plaindo-instant', instant.toISOString());
   }
   // Keep the provider instant exact. A wall clock time can represent two instants during a fall-back.
   if (!wallClock && timezone && timezone !== ICAL.Timezone.utcTimezone) property.setParameter('x-plaindo-zone', zone);
@@ -76,11 +76,10 @@ export function androidEventData(master: AndroidEvent, exceptions: AndroidEvent[
     if (row.originalInstanceTime !== null) writeTime(root, item, 'recurrence-id', Number(row.originalInstanceTime),
       master.allDay === '1', master.eventTimezone || 'UTC', true);
     if (row.invitation === '1' || row.hasExtendedProperties === '1' ||
-        row.rrule || row.rdate || row.exdate || row.exrule || exceptions.length ||
-        row.reminders.some(({ minutes, method }) => minutes < 1 || (method !== 0 && method !== 1))) {
+        row.reminders.some(({ minutes, method }) => minutes < 0 || (method !== 0 && method !== 1))) {
       root.updatePropertyWithValue('x-plaindo-android-readonly', 'yes');
     }
-    for (const reminder of row.reminders.filter(({ minutes, method }) => minutes > 0 && (method === 0 || method === 1))) {
+    for (const reminder of row.reminders.filter(({ minutes, method }) => minutes >= 0 && (method === 0 || method === 1))) {
       const alarm = new ICAL.Component('valarm');
       alarm.addPropertyWithValue('action', 'DISPLAY');
       alarm.addPropertyWithValue('description', row.title ?? 'Calendar event');
@@ -105,14 +104,46 @@ function millis(time: Time) {
   return time.toJSDate().getTime();
 }
 
+function providerMillis(event: Component, name: string, value: Time) {
+  const stated = event.getFirstProperty(name)?.getParameter('x-plaindo-instant');
+  const exact = typeof stated === 'string' ? Date.parse(stated) : NaN;
+  return Number.isFinite(exact) ? exact : millis(value);
+}
+
+function providerDates(root: Component, event: Component, name: 'rdate' | 'exdate') {
+  const keys = event.getAllProperties(name).flatMap((property) => property.getValues().map((time) => {
+    if (!(time instanceof ICAL.Time)) throw new Error('Android cannot save a custom recurrence period.');
+    const zone = property.getParameter('tzid');
+    const value = time.clone();
+    if (typeof zone === 'string') value.zone = zoneById(root, zone) ?? value.zone;
+    return value.isDate ? value.toICALString() : value.convertToZone(ICAL.Timezone.utcTimezone).toICALString();
+  }));
+  return keys.length ? [...new Set(keys)].sort().join(',') : null;
+}
+
 export function androidEventFields(data: string) {
   const root = parseCalendar(data);
   const events = root.getAllSubcomponents('vevent');
-  const [event] = events;
-  if (!event || events.length !== 1 || root.hasProperty('x-plaindo-android-readonly') ||
-      ['recurrence-id', 'rdate', 'exdate', 'rrule', 'attendee', 'organizer'].some((key) => event.hasProperty(key))) {
-    throw new Error('Android calendar editing supports standalone events. Edit this series or invitation in your calendar app.');
+  const masters = events.filter((event) => !event.hasProperty('recurrence-id'));
+  const [master] = masters;
+  if (!master || masters.length !== 1 || root.hasProperty('x-plaindo-android-readonly') ||
+      events.some((event) => ['attendee', 'organizer'].some((key) => event.hasProperty(key)) ||
+        event.getFirstPropertyValue('uid') !== master.getFirstPropertyValue('uid'))) {
+    throw new Error('Android Calendar cannot edit this event format or invitation.');
   }
+  const fields = androidComponentFields(root, master);
+  const exceptions = events.filter((event) => event !== master).map((event) => {
+    const anchor = timeFrom(root, event, 'recurrence-id');
+    if (!anchor) throw new Error('Choose a valid occurrence of this Android event.');
+    return { ...androidComponentFields(root, event), originalStart: providerMillis(event, 'recurrence-id', anchor) };
+  }).sort((a, b) => a.originalStart - b.originalStart);
+  if (new Set(exceptions.map(({ originalStart }) => originalStart)).size !== exceptions.length) {
+    throw new Error('Android Calendar cannot edit a series with duplicate occurrence exceptions.');
+  }
+  return { ...fields, exceptions };
+}
+
+function androidComponentFields(root: Component, event: Component) {
   const start = timeFrom(root, event, 'dtstart');
   let end = timeFrom(root, event, 'dtend');
   const duration = event.getFirstPropertyValue('duration');
@@ -120,17 +151,25 @@ export function androidEventFields(data: string) {
     end = start.clone();
     end.addDuration(duration);
   }
-  if (!start || !end || millis(end) <= millis(start)) throw new Error('Choose a valid start and end for this Android event.');
+  if (!start || !end) throw new Error('Choose a valid start and end for this Android event.');
+  const startMillis = providerMillis(event, 'dtstart', start);
+  const endMillis = !event.hasProperty('dtend') && duration instanceof ICAL.Duration
+    ? startMillis + duration.toSeconds() * 1000 : providerMillis(event, 'dtend', end);
+  if (endMillis <= startMillis) throw new Error('Choose a valid start and end for this Android event.');
   const zone = (time: Time, property: string) => {
     const original = event.getFirstProperty(property)?.getParameter('x-plaindo-zone');
     return time.isDate ? 'UTC' : typeof original === 'string' ? original : time.zone.tzid === 'floating' ? deviceTimeZone() : time.zone.tzid;
   };
   const value = (name: string) => String(event.getFirstPropertyValue(name) ?? '');
+  const repeat = value('rrule') || null;
+  const recurrenceDates = providerDates(root, event, 'rdate');
   const reminders = event.getAllSubcomponents('valarm').map((alarm) => {
     const trigger = alarm.getFirstPropertyValue('trigger');
     if (!(trigger instanceof ICAL.Duration)) throw new Error('Use a reminder before the start of the event.');
-    const minutes = -trigger.toSeconds() / 60;
-    if (minutes < 1 || !Number.isInteger(minutes)) throw new Error('Use a reminder before the start of the event.');
+    const minutes = -trigger.toSeconds() / 60 || 0;
+    if (minutes < 0 || !Number.isInteger(minutes) || minutes > 2_147_483_647) {
+      throw new Error('Use a reminder at or before the start of the event.');
+    }
     return minutes;
   }).sort((a, b) => a - b);
   const url = value('url');
@@ -141,8 +180,12 @@ export function androidEventFields(data: string) {
   const description = url ? notes + '\n\nPlainDo URL: ' + url : escapeSuffix ? notes + '\n' : notes;
   return { uid: value('uid'), title: value('summary'), location: value('location') || null,
     notes: description || null, allDay: start.isDate,
-    start: millis(start), end: millis(end), zone: zone(start, 'dtstart'),
-    endZone: zone(end, event.hasProperty('dtend') ? 'dtend' : 'dtstart'), reminders };
+    start: startMillis, end: endMillis, zone: zone(start, 'dtstart'),
+    endZone: zone(end, event.hasProperty('dtend') ? 'dtend' : 'dtstart'), reminders,
+    repeat, recurrenceDates, exclusionRule: value('exrule') || null, exclusionDates: providerDates(root, event, 'exdate'),
+    duration: repeat || recurrenceDates ? (start.isDate ? `P${(endMillis - startMillis) / 86_400_000}D`
+      : `PT${(endMillis - startMillis) / 1000}S`) : null,
+    cancelled: value('status') === 'CANCELLED' };
 }
 
 export function matchesAndroidWrite(received: string | null, sent: string | null) {

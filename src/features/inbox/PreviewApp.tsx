@@ -2044,13 +2044,15 @@ function CalendarNotifications({ today, onError }: { today: string; onError: (me
     const controller = new AbortController();
     const { signal } = controller;
     const visible = new Set(account?.calendars.filter(({ visible, url }) => visible && !isAndroidCalendarAddress(url)).map(({ url }) => url));
-    void collectCalendarFeed(resources.filter(({ calendar }) => visible.has(calendar)), offsetDays(today, -1), offsetDays(today, 61), signal)
+    const until = offsetDays(today, 61);
+    void collectCalendarFeed(resources.filter(({ calendar }) => visible.has(calendar)), offsetDays(today, -1), until, signal, true)
       .then(async (feed) => {
         if (!feed || signal.aborted) return;
         const cutoff = Date.now() - 60 * 60_000;
-        const reminders = feed.events.flatMap((event) => event.reminderAt !== undefined && event.reminderAt >= cutoff
-          ? [{ key: JSON.stringify([event.key, event.floatingReminder ?? event.reminderAt]), at: event.reminderAt, title: event.title,
-            localStart: event.floatingReminder?.start, minutesBefore: event.floatingReminder?.minutes }] : []);
+        const horizon = Date.parse(`${until}T00:00:00`);
+        const reminders = feed.events.flatMap((event) => event.reminders.filter(({ at }) => at >= cutoff && at < horizon)
+          .map(({ at, localStart, minutes }) => ({ key: JSON.stringify([event.key, localStart ? { start: localStart, minutes } : at]),
+            at, title: event.title, localStart, minutesBefore: localStart ? minutes : undefined })));
         reminders.sort((a, b) => a.at - b.at);
         await publishCalendarReminders(reminders.slice(0, 250));
         if (!signal.aborted) onError('');

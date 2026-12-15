@@ -9,6 +9,7 @@ const topics = [
   ['Calendar', 'Use the calendar icon to open the pane. Choose a day or open Calendars from the sidebar. Connect Local calendar to keep events on this device or CalDAV to see the events from your calendar service. Move to list opens the editor with Inbox selected. Change Destination there if you want to use another list.'],
   ['Files and checklists', 'Use Files and checklists in the editor to link a file or a checklist. Removing the link keeps the original file. Reference → Files lets you move or rename a file and update its links.'],
   ['Search and My Views', 'Enter a term and select Search to find records and events in visible calendars. Results are grouped by source. To reuse Next Actions filters, apply them and choose Save view. Use Pin to Home to see that view in the Home overview.'],
+  ['Event reminders', 'In More details → Reminders, set up to three reminder times for an event. Custom takes a number and a unit in minutes, hours or days. The calendar stores these times with the event.'],
   ['Weekly Review', 'Continue Weekly Review keeps your checkmarks and returns you to the last step you opened. Start a new review clears the existing checkmarks after confirmation.'],
 ] as const;
 

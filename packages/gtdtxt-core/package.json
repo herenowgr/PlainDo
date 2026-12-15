@@ -6,6 +6,7 @@
   "license": "PolyForm-Noncommercial-1.0.0",
   "exports": {
     ".": {
+      "plaindo-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }

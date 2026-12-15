@@ -7,10 +7,13 @@
   "engines": {
     "node": "^22.18.0 || >=24.0.0"
   },
+  "workspaces": ["packages/gtdtxt-core", "packages/caldav-core"],
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "test": "node --test",
+    "test": "node --conditions=plaindo-source --test",
+    "build:caldav-core": "tsc -p packages/gtdtxt-core/tsconfig.json && tsc -p packages/caldav-core/tsconfig.json",
+    "test:caldav-core:node": "npm run build:caldav-core && node scripts/check-caldav-core-node.mjs",
     "build": "npm run typecheck && vite build",
     "build:android-preview": "npm run typecheck && vite build --mode android-preview",
     "preview": "vite preview --host 127.0.0.1",
@@ -20,6 +23,7 @@
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",
     "@tauri-apps/api": "^2.13.0",
+    "caldav-core": "0.1.0",
     "ical.js": "2.2.1",
     "lucide-react": "^1.89.0",
     "react": "19.3.1",
