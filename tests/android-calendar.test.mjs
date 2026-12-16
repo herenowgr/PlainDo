@@ -88,26 +88,60 @@ test('Android all-day dates remain exclusive on the provider and inclusive in th
   assert.equal(androidEventFields(data).end, Number(stored.dtend));
 });
 
-test('a standalone Android all-day event with an email reminder can be edited in place', () => {
+test('Android email reminders retain their type and can be edited on standalone and repeating events', () => {
   const stored = { ...row, key: 'android-8', allDay: '1', eventTimezone: 'UTC',
     dtstart: String(Date.parse('2026-12-16')), dtend: String(Date.parse('2026-12-17')),
     reminders: [{ minutes: 30, method: 1 }, { minutes: 430, method: 2 }] };
   const data = androidEventData(stored);
   const [event] = calendarSearchEntries(resource(data));
   assert.equal(event.writable, true);
-  assert.equal(hasAndroidProviderReminders(data), true);
+  assert.equal(hasAndroidProviderReminders(data), false);
   assert.equal(event.draft.allDay, true);
+  assert.equal(event.draft.alarm, '30,email:430');
+  const [occurrence] = calendarOccurrences(resource(data), '2026-12-16', '2026-12-17');
+  assert.deepEqual(occurrence.reminders.map(({ minutes }) => minutes), [30]);
+  assert.equal(canMoveCalendarEvent(event), false);
   assert.equal(isTransferableCalendarEvent(event), false);
   const edited = editCalendarEvent(event, 'series', { ...event.draft, title: 'Edited title' });
   assert.deepEqual(androidEventFields(edited).reminders, [30]);
-  assert.deepEqual(androidEventFields(edited).providerReminders, ['430:2']);
+  assert.deepEqual(androidEventFields(edited).emailReminders, [430]);
   const updated = { ...stored, title: 'Edited title' };
   assert.ok(matchesAndroidWrite(androidEventData(updated), edited));
   assert.equal(matchesAndroidWrite(androidEventData({ ...updated, reminders: stored.reminders.slice(0, 1) }), edited), false);
+  const changed = androidEventFields(editCalendarEvent(event, 'series', { ...event.draft,
+    alarm: '30,email:30', repeat: 'FREQ=DAILY;COUNT=3' }));
+  assert.deepEqual(changed.reminders, [30]);
+  assert.deepEqual(changed.emailReminders, [30]);
+  assert.equal(changed.repeat, 'FREQ=DAILY;COUNT=3');
+  const series = { ...stored, rrule: 'FREQ=DAILY', dtend: null, duration: 'P1D' };
+  assert.equal(calendarSearchEntries(resource(androidEventData(series)))[0].writable, true);
+});
+
+test('an Android reminder method outside the editor stays provider-managed', () => {
+  const stored = { ...row, reminders: [{ minutes: 430, method: 3 }] };
+  const data = androidEventData(stored);
+  const [event] = calendarSearchEntries(resource(data));
+  assert.equal(hasAndroidProviderReminders(data), true);
+  const edited = editCalendarEvent(event, 'series', { ...event.draft, title: 'Edited title' });
+  assert.deepEqual(androidEventFields(edited).providerReminders, ['430:3']);
   assert.throws(() => androidEventFields(editCalendarEvent(event, 'series', { ...event.draft, repeat: 'FREQ=DAILY' })),
     /provider-managed reminders/);
-  const series = { ...stored, rrule: 'FREQ=DAILY', dtend: null, duration: 'P1D' };
-  assert.equal(calendarSearchEntries(resource(androidEventData(series)))[0].writable, false);
+});
+
+test('recurrence with selected weekdays, an inclusive end date and a monthly ordinal expands correctly', () => {
+  const draft = { ...emptyEventDraft('2026-03-30', calendar), title: 'Planning', zone: 'Europe/Athens' };
+  function dates(repeat, to) {
+    const data = newCalendarEvent({ ...draft, repeat }, key);
+    return calendarOccurrences(resource(data), '2026-03-30', to).map(({ date }) => date);
+  }
+  assert.deepEqual(dates('FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20260408', '2026-04-15'),
+    ['2026-03-30', '2026-04-01', '2026-04-06', '2026-04-08']);
+  assert.deepEqual(dates('FREQ=MONTHLY;BYDAY=-1MO;COUNT=3', '2026-06-30'),
+    ['2026-03-30', '2026-04-27', '2026-05-25']);
+  assert.deepEqual(dates('FREQ=MONTHLY;BYMONTHDAY=-1;COUNT=3', '2026-06-30'),
+    ['2026-03-31', '2026-04-30', '2026-05-31']);
+  assert.throws(() => newCalendarEvent({ ...draft, calendar: 'https://calendar.example/calendar/', alarm: 'email:30' }, key),
+    /Android calendar/);
 });
 
 test('Android recurring events preserve their original wall time and can be edited', () => {

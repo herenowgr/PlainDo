@@ -78,9 +78,9 @@ Open **Calendar → Connect calendar** and choose **Android calendars** or **Cal
 
 Connect CalDAV with an account URL to discover its calendars, or enter a specific calendar URL to connect just that calendar. Sync starts when you confirm your selection. To refresh calendars, pull down from the top of the Calendar view and release, or choose **Settings → Calendar → Sync now**.
 
-The Android event editor uses 24-hour time. In a writable Android calendar, use **More details → Repeat** to create a repeating event. When editing or deleting a series, choose **This event** or **All events**. Under **More details → Reminders**, you can set up to three alerts.
+The Android event editor uses 24-hour time. Use **More details → Repeat** to choose weekly days or a monthly pattern, and **Ends** to stop on a date or after a number of events. When editing or deleting a series, choose **This event** or **All events**.
 
-For a standalone Android event with an email reminder, you can edit the event in its current calendar. Use your calendar app to change its reminders or make it repeat.
+Under **More details → Reminders**, set up to three reminders. In Android calendars that support email reminders, **Type** offers **Notification** and **Email**. Your calendar provider handles email delivery.
 
 If a CalDAV refresh is incomplete, PlainDo keeps previously saved events it could not verify and retries on the next sync.
 

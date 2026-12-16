@@ -9,7 +9,7 @@ import { calendarEventUrl } from '../sync/caldav/events.ts';
 import type { CalendarSnapshot, EventTransport } from '../sync/caldav/events.ts';
 
 type DeviceCalendar = { id: number; identity: string; name: string | null; account: string | null; type: string; color: string | null;
-  writable: boolean; visible: boolean };
+  writable: boolean; visible: boolean; supportsEmailReminders?: boolean; maxReminders?: number };
 type Permissions = { read: boolean; write: boolean };
 const preferenceKey = 'plaindo-android-calendar';
 const identityKey = 'plaindo-android-calendar-installation';
@@ -56,6 +56,8 @@ export async function discoverAndroidCalendars(): Promise<CalendarAccount> {
     sourceLabel: calendar.type === 'LOCAL' ? [calendar.account === 'PlainDo' ? null : calendar.account, 'On this device'].filter(Boolean).join(' · ')
       : [calendar.type === 'com.google' ? 'Google Calendar' : null, calendar.account, 'Android'].filter(Boolean).join(' · '),
     color: calendar.color ?? undefined,
+    supportsEmailReminders: calendar.supportsEmailReminders,
+    maxReminders: typeof calendar.maxReminders === 'number' && calendar.maxReminders >= 0 ? calendar.maxReminders : undefined,
     access: calendar.writable ? 'writable' as const : 'read-only' as const,
     visible: calendar.visible && !saved,
   }));

@@ -10,6 +10,8 @@ export type CalendarCollection = {
   access: CalendarAccess;
   mode?: CalendarMode;
   sourceLabel?: string;
+  supportsEmailReminders?: boolean;
+  maxReminders?: number;
   visible: boolean;
 };
 

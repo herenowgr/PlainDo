@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import ICAL from 'ical.js';
-import { calendarWallTime, deviceTimeZone, parseCalendar, zoneById } from './events.ts';
+import { androidReminderMethodProperty, calendarWallTime, deviceTimeZone, parseCalendar, zoneById } from './events.ts';
 
 type Component = InstanceType<typeof ICAL.Component>;
 type Time = InstanceType<typeof ICAL.Time>;
@@ -17,6 +17,10 @@ export type AndroidEvent = Record<Column, string | null> & {
 const providerReminderProperty = 'x-plaindo-android-provider-reminder';
 export function isAndroidDisplayReminder({ minutes, method }: AndroidEvent['reminders'][number]) {
   return minutes >= 0 && (method === 0 || method === 1);
+}
+
+function isEditableReminder(reminder: AndroidEvent['reminders'][number]) {
+  return isAndroidDisplayReminder(reminder) || reminder.minutes >= 0 && reminder.method === 2;
 }
 
 export function hasAndroidProviderReminders(data: string) {
@@ -86,7 +90,7 @@ export function androidEventData(master: AndroidEvent, exceptions: AndroidEvent[
       master.allDay === '1', master.eventTimezone || 'UTC', true);
     // An in-place update preserves the master's extended properties. Editing a
     // series can replace or remove exception rows, so those still need protection.
-    const providerReminders = row.reminders.filter((reminder) => !isAndroidDisplayReminder(reminder));
+    const providerReminders = row.reminders.filter((reminder) => !isEditableReminder(reminder));
     if (row.invitation === '1' || (row !== master && row.hasExtendedProperties === '1') ||
         (providerReminders.length && (master.rrule || master.rdate || exceptions.length))) {
       root.updatePropertyWithValue('x-plaindo-android-readonly', 'yes');
@@ -94,9 +98,10 @@ export function androidEventData(master: AndroidEvent, exceptions: AndroidEvent[
     for (const { minutes, method } of providerReminders) {
       item.addPropertyWithValue(providerReminderProperty, `${minutes}:${method}`);
     }
-    for (const reminder of row.reminders.filter(isAndroidDisplayReminder)) {
+    for (const reminder of row.reminders.filter(isEditableReminder)) {
       const alarm = new ICAL.Component('valarm');
       alarm.addPropertyWithValue('action', 'DISPLAY');
+      if (reminder.method === 2) alarm.addPropertyWithValue(androidReminderMethodProperty, 'EMAIL');
       alarm.addPropertyWithValue('description', row.title ?? 'Calendar event');
       alarm.addPropertyWithValue('trigger', ICAL.Duration.fromSeconds(-reminder.minutes * 60));
       item.addSubcomponent(alarm);
@@ -181,15 +186,16 @@ function androidComponentFields(root: Component, event: Component) {
   const value = (name: string) => String(event.getFirstPropertyValue(name) ?? '');
   const repeat = value('rrule') || null;
   const recurrenceDates = providerDates(root, event, 'rdate');
-  const reminders = event.getAllSubcomponents('valarm').map((alarm) => {
+  const alarms = event.getAllSubcomponents('valarm').map((alarm) => {
     const trigger = alarm.getFirstPropertyValue('trigger');
     if (!(trigger instanceof ICAL.Duration)) throw new Error('Use a reminder before the start of the event.');
     const minutes = -trigger.toSeconds() / 60 || 0;
     if (minutes < 0 || !Number.isInteger(minutes) || minutes > 2_147_483_647) {
       throw new Error('Use a reminder at or before the start of the event.');
     }
-    return minutes;
-  }).sort((a, b) => a - b);
+    return { minutes, email: alarm.getFirstPropertyValue(androidReminderMethodProperty) === 'EMAIL' };
+  });
+  const selectedMinutes = (email: boolean) => alarms.filter((alarm) => alarm.email === email).map(({ minutes }) => minutes).sort((a, b) => a - b);
   const url = value('url');
   if (url && !/^https?:\/\/[^\s]+$/u.test(url)) throw new Error('Use an HTTP or HTTPS link for an Android event.');
   const notes = value('description');
@@ -199,7 +205,8 @@ function androidComponentFields(root: Component, event: Component) {
   return { uid: value('uid'), title: value('summary'), location: value('location') || null,
     notes: description || null, allDay: start.isDate,
     start: startMillis, end: endMillis, zone: zone(start, 'dtstart'),
-    endZone: zone(end, event.hasProperty('dtend') ? 'dtend' : 'dtstart'), reminders,
+    endZone: zone(end, event.hasProperty('dtend') ? 'dtend' : 'dtstart'), reminders: selectedMinutes(false),
+    emailReminders: selectedMinutes(true),
     providerReminders: event.getAllProperties(providerReminderProperty).map((property) => String(property.getFirstValue())).sort(),
     repeat, recurrenceDates, exclusionRule: value('exrule') || null, exclusionDates: providerDates(root, event, 'exdate'),
     duration: repeat || recurrenceDates ? (start.isDate ? `P${(endMillis - startMillis) / 86_400_000}D`

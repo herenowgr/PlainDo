@@ -151,7 +151,8 @@ class AndroidCalendarPlugin(private val activity: Activity) : Plugin(activity) {
     private fun calendars(): JSONArray {
         val result = JSONArray()
         val columns = arrayOf(C._ID, C.CALENDAR_DISPLAY_NAME, C.ACCOUNT_NAME, C.ACCOUNT_TYPE,
-            C.CALENDAR_COLOR, C.CALENDAR_ACCESS_LEVEL, C.VISIBLE, C.NAME, C.OWNER_ACCOUNT, C._SYNC_ID)
+            C.CALENDAR_COLOR, C.CALENDAR_ACCESS_LEVEL, C.VISIBLE, C.NAME, C.OWNER_ACCOUNT, C._SYNC_ID,
+            C.ALLOWED_REMINDERS, C.MAX_REMINDERS)
         checkNotNull(resolver.query(C.CONTENT_URI, columns, "${C.CALENDAR_ACCESS_LEVEL} >= ?",
             arrayOf(C.CAL_ACCESS_READ.toString()), C.CALENDAR_DISPLAY_NAME)).use { rows ->
             while (rows.moveToNext()) {
@@ -161,15 +162,21 @@ class AndroidCalendarPlugin(private val activity: Activity) : Plugin(activity) {
                         rows.getString(7), rows.getString(8), rows.getString(9))))
                     .put("color", if (rows.isNull(4)) JSONObject.NULL else "#%06x".format(rows.getInt(4) and 0xffffff))
                     .put("writable", write && rows.getInt(5) >= C.CAL_ACCESS_CONTRIBUTOR)
-                    .put("visible", rows.getInt(6) == 1))
+                    .put("visible", rows.getInt(6) == 1)
+                    .put("supportsEmailReminders", allowsEmail(rows.getString(10)))
+                    .put("maxReminders", if (rows.isNull(11)) JSONObject.NULL else rows.getInt(11)))
             }
         }
         return result
     }
 
     private val identityColumns = arrayOf(C.ACCOUNT_NAME, C.ACCOUNT_TYPE, C.NAME, C.OWNER_ACCOUNT, C._SYNC_ID)
-    private data class CalendarVersion(val identityFields: List<String?>, val access: Int)
+    private data class CalendarVersion(val identityFields: List<String?>, val access: Int,
+        val allowedReminders: String?, val maxReminders: Int?)
     private class CalendarUnavailable : Exception()
+
+    private fun allowsEmail(methods: String?) =
+        methods.orEmpty().split(',').any { it.trim().toIntOrNull() == R.METHOD_EMAIL }
 
     private fun calendarIdentity(fields: List<String?>): String =
         MessageDigest.getInstance("SHA-256").digest(JSONArray(fields).toString().toByteArray())
@@ -177,8 +184,11 @@ class AndroidCalendarPlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun requireCalendar(args: AndroidCalendarArgs): CalendarVersion {
         val uri = ContentUris.withAppendedId(C.CONTENT_URI, args.calendar)
-        val current = resolver.query(uri, arrayOf(*identityColumns, C.CALENDAR_ACCESS_LEVEL), null, null, null)?.use { rows ->
-            if (rows.moveToFirst()) CalendarVersion(identityColumns.indices.map { rows.getString(it) }, rows.getInt(identityColumns.size))
+        val current = resolver.query(uri, arrayOf(*identityColumns, C.CALENDAR_ACCESS_LEVEL, C.ALLOWED_REMINDERS, C.MAX_REMINDERS),
+            null, null, null)?.use { rows ->
+            val access = identityColumns.size
+            if (rows.moveToFirst()) CalendarVersion(identityColumns.indices.map { rows.getString(it) }, rows.getInt(access),
+                rows.getString(access + 1), if (rows.isNull(access + 2)) null else rows.getInt(access + 2))
             else null
         } ?: throw CalendarUnavailable()
         if (current.access < C.CAL_ACCESS_READ || calendarIdentity(current.identityFields) != args.identity) throw CalendarUnavailable()
@@ -363,39 +373,56 @@ class AndroidCalendarPlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun writeAlarms(
         operations: MutableList<ContentProviderOperation>, event: Map<*, *>, current: JSONObject?,
-        insertAt: Int, inherited: Boolean = false
+        insertAt: Int, destination: CalendarVersion, inherited: Boolean = false
     ) {
-        val minutes = (event["reminders"] as List<*>).map { (it as Number).toInt() }.sorted()
-        require(minutes.all { it >= 0 })
+        fun requested(key: String, method: Int) =
+            (event[key] as? List<*>).orEmpty().map { (it as Number).toInt() to method }
+        fun normalized(alarm: Pair<Int, Int>) =
+            if (alarm.second == R.METHOD_DEFAULT) alarm.first to R.METHOD_ALERT else alarm
+        val wanted = requested("reminders", R.METHOD_ALERT) + requested("emailReminders", R.METHOD_EMAIL)
+        require(wanted.all { it.first >= 0 })
         val saved = savedAlarms(current)
-        val (display, provider) = saved.partition { (minute, method) ->
-            minute >= 0 && (method == R.METHOD_DEFAULT || method == R.METHOD_ALERT)
+        val (editable, provider) = saved.partition { (minute, method) ->
+            minute >= 0 && method in setOf(R.METHOD_DEFAULT, R.METHOD_ALERT, R.METHOD_EMAIL)
         }
         val requestedProvider = (event["providerReminders"] as? List<*>)?.map { it as String }?.sorted().orEmpty()
         require(requestedProvider == provider.map { (minute, method) -> "$minute:$method" }.sorted())
+        val before = editable.groupBy(::normalized)
+        val after = wanted.groupingBy { it }.eachCount()
         if (provider.isNotEmpty()) {
             require(!inherited && event["repeat"] == null && event["recurrenceDates"] == null &&
-                minutes == display.map { it.first }.sorted())
+                after == before.mapValues { it.value.size })
             return
         }
-        if (!inherited && minutes == saved.map { it.first }.sorted()) return
+        if (!inherited && after == before.mapValues { it.value.size }) return
+        require(destination.maxReminders?.let { it < 0 || wanted.size <= it || wanted.size <= saved.size } != false)
+        require(allowsEmail(destination.allowedReminders) || wanted.filter { it.second == R.METHOD_EMAIL }.all { it in before })
         val row = current?.getLong(E._ID)
-        if (row != null || inherited) {
+        if (inherited) {
             val delete = ContentProviderOperation.newDelete(R.CONTENT_URI)
-                .withSelection("${R.EVENT_ID} = ?", arrayOf(row?.toString() ?: "0"))
-            if (row == null) delete.withSelectionBackReference(0, insertAt)
+                .withSelection("${R.EVENT_ID} = ?", arrayOf("0")).withSelectionBackReference(0, insertAt)
             operations.add(delete.build())
         }
-        for (minute in minutes) {
-            val alarm = ContentProviderOperation.newInsert(R.CONTENT_URI)
-                .withValue(R.MINUTES, minute).withValue(R.METHOD, R.METHOD_ALERT)
-            if (row == null) alarm.withValueBackReference(R.EVENT_ID, insertAt) else alarm.withValue(R.EVENT_ID, row)
-            operations.add(alarm.build())
+        for ((minute, method) in before.keys + after.keys) {
+            val original = before[minute to method].orEmpty()
+            val count = after[minute to method] ?: 0
+            if (original.size == count) continue
+            for ((oldMinute, oldMethod) in original.distinct()) {
+                operations.add(ContentProviderOperation.newDelete(R.CONTENT_URI)
+                    .withSelection("${R.EVENT_ID} = ? AND ${R.MINUTES} = ? AND ${R.METHOD} = ?",
+                        arrayOf(checkNotNull(row).toString(), oldMinute.toString(), oldMethod.toString())).build())
+            }
+            repeat(count) {
+                val alarm = ContentProviderOperation.newInsert(R.CONTENT_URI)
+                    .withValue(R.MINUTES, minute).withValue(R.METHOD, method)
+                if (row == null) alarm.withValueBackReference(R.EVENT_ID, insertAt) else alarm.withValue(R.EVENT_ID, row)
+                operations.add(alarm.build())
+            }
         }
     }
 
     private fun writeExceptions(
-        operations: MutableList<ContentProviderOperation>, series: EventSeries, requested: List<Map<*, *>>
+        operations: MutableList<ContentProviderOperation>, series: EventSeries, requested: List<Map<*, *>>, destination: CalendarVersion
     ) {
         val existing = series.exceptions.associateBy { it.getLong(E.ORIGINAL_INSTANCE_TIME) }
         val wanted = requested.associateBy { (it["originalStart"] as Number).toLong() }
@@ -416,7 +443,7 @@ class AndroidCalendarPlugin(private val activity: Activity) : Plugin(activity) {
                 operations.add(ContentProviderOperation.newInsert(
                     ContentUris.withAppendedId(E.CONTENT_EXCEPTION_URI, series.master.getLong(E._ID)))
                     .withValues(values).build())
-                writeAlarms(operations, next, null, insertAt, inherited = true)
+                writeAlarms(operations, next, null, insertAt, destination, inherited = true)
             } else {
                 if (values.keySet().any { column ->
                     values.getAsString(column) != if (old.isNull(column)) null else old.getString(column)
@@ -424,7 +451,7 @@ class AndroidCalendarPlugin(private val activity: Activity) : Plugin(activity) {
                     operations.add(ContentProviderOperation.newUpdate(ContentUris.withAppendedId(E.CONTENT_URI, old.getLong(E._ID)))
                         .withValues(values).withExpectedCount(1).build())
                 }
-                writeAlarms(operations, next, old, operations.size)
+                writeAlarms(operations, next, old, operations.size, destination)
             }
         }
     }
@@ -448,6 +475,8 @@ class AndroidCalendarPlugin(private val activity: Activity) : Plugin(activity) {
         val calendarAssertion = ContentProviderOperation.newAssertQuery(ContentUris.withAppendedId(C.CONTENT_URI, args.calendar))
             .withValue(C.CALENDAR_ACCESS_LEVEL, destination.access).withExpectedCount(1)
         for ((index, field) in identityColumns.withIndex()) calendarAssertion.withValue(field, destination.identityFields[index])
+        calendarAssertion.withValue(C.ALLOWED_REMINDERS, destination.allowedReminders)
+        calendarAssertion.withValue(C.MAX_REMINDERS, destination.maxReminders)
         operations.add(calendarAssertion.build())
         val row = current?.getLong(E._ID)
         val uri = row?.let { ContentUris.withAppendedId(E.CONTENT_URI, it) }
@@ -477,9 +506,9 @@ class AndroidCalendarPlugin(private val activity: Activity) : Plugin(activity) {
             else if (values.keySet().any { column ->
                 values.getAsString(column) != if (current.isNull(column)) null else current.getString(column)
             }) operations.add(ContentProviderOperation.newUpdate(uri).withValues(values).withExpectedCount(1).build())
-            writeAlarms(operations, event, current, eventOperation)
+            writeAlarms(operations, event, current, eventOperation, destination)
             val requested = (event["exceptions"] as List<*>).map { it as Map<*, *> }
-            if (before == null) require(requested.isEmpty()) else writeExceptions(operations, before, requested)
+            if (before == null) require(requested.isEmpty()) else writeExceptions(operations, before, requested, destination)
         }
         try {
             resolver.applyBatch(CalendarContract.AUTHORITY, operations)

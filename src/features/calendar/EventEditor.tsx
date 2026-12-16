@@ -15,8 +15,8 @@ import { useCalendar } from './CalendarContext.tsx';
 import { pickAndroidTime, supportsAndroidCalendar } from '../../platform/androidCalendar.ts';
 import { canMoveCalendarEvent, fitsAndroidCalendar } from '../../sync/caldav/moves.ts';
 import { ReminderFields } from './ReminderFields.tsx';
+import { RepeatField } from './RepeatField.tsx';
 
-const frequencies = { DAILY: 'Daily', WEEKLY: 'Weekly', MONTHLY: 'Monthly', YEARLY: 'Yearly' } as const;
 type Scope = 'series' | 'instance';
 const eventDateLabel = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
 
@@ -81,6 +81,8 @@ export function EventEditor({ account, event, date, onCancel, onSave, saveEvent,
     return owned?.length ? [{ key: source.key, label: calendarAccountLabel(source.account!), calendars: owned }] : [];
   });
   const calendar = account.calendars.find(({ url }) => url === (event?.source.calendar ?? drafts.series.calendar));
+  const destination = account.calendars.find(({ url }) => url === draft.calendar);
+  const allowEmail = isAndroidCalendarAddress(draft.calendar) && !!destination?.supportsEmailReminders;
   const restriction = event && eventEditRestriction(event, calendar);
   const editing = !restriction;
   const canTransferToList = !!event && !!transfers && !event.source.transferring;
@@ -146,6 +148,12 @@ export function EventEditor({ account, event, date, onCancel, onSave, saveEvent,
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!event && !draft.calendar) { fail('Choose a calendar.'); return; }
+    const originalAlarms = event && !moving ? (scope === 'series' ? event.series : event.draft).alarm.split(',') : [];
+    if (!allowEmail && draft.alarm.split(',').some((alarm) => alarm.startsWith('email:') && !originalAlarms.includes(alarm))) {
+      e.currentTarget.querySelector('details')?.setAttribute('open', '');
+      fail('This calendar does not support new email reminders.');
+      return;
+    }
     void save();
   }
 
@@ -224,8 +232,10 @@ export function EventEditor({ account, event, date, onCancel, onSave, saveEvent,
         <div className="editor">
           {!draft.allDay && <ZoneField value={draft.zone} onChange={(zone) => update({ zone })} />}
           {providerReminders ? <p>Use your calendar app to change reminders or repeat this event.</p> : <>
-            {scope === 'series' && !moving && <RepeatField value={draft.repeat} onChange={(repeat) => update({ repeat })} />}
-            <ReminderFields key={scope} value={draft.alarm} onChange={(alarm) => update({ alarm })} />
+            {scope === 'series' && !moving && <RepeatField value={draft.repeat} date={draft.date} zone={draft.zone}
+              onChange={(repeat) => update({ repeat })} />}
+            <ReminderFields key={scope} value={draft.alarm} allowEmail={allowEmail} maxReminders={destination?.maxReminders}
+              onChange={(alarm) => update({ alarm })} />
           </>}
           <label>Location<input value={draft.location} onChange={(e) => update({ location: e.currentTarget.value })} /></label>
           <label>Notes<textarea value={draft.notes} rows={3} onChange={(e) => update({ notes: e.currentTarget.value })} /></label>
@@ -262,25 +272,6 @@ function ZoneField({ value, onChange }: { value: string; onChange: (value: strin
       .map((zone) => <option key={zone} value={zone}>{zone === 'floating' ? 'Local time (floating)' : zone}</option>);
   }, [value]);
   return <label>Time zone<Select label="Time zone" value={value} onChange={onChange} searchable>{options}</Select></label>;
-}
-
-function RepeatField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const simple = /^FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(?:;INTERVAL=(\d+))?$/u.exec(value);
-  const frequency = simple?.[1] ?? (value ? 'custom' : '');
-  const interval = simple?.[2] ?? '1';
-  return <div className="calendar-fields">
-    <label>Repeat<Select label="Repeat" value={frequency} onChange={(chosen) => {
-      onChange(chosen ? `FREQ=${chosen}${Number(interval) > 1 ? `;INTERVAL=${interval}` : ''}` : '');
-    }}>
-      <option value="">Does not repeat</option>
-      {Object.entries(frequencies).map(([key, title]) => <option key={key} value={key}>{title}</option>)}
-      {frequency === 'custom' && <option value="custom">Existing recurrence rule</option>}
-    </Select></label>
-    {simple && <label>Repeat every<input type="number" min="1" step="1" required value={interval} onChange={(e) => {
-      const value = e.currentTarget.valueAsNumber;
-      if (Number.isSafeInteger(value) && value > 0) onChange(`FREQ=${frequency}${value > 1 ? `;INTERVAL=${value}` : ''}`);
-    }} /></label>}
-  </div>;
 }
 
 type EventField = 'title' | 'calendar' | 'date' | 'start' | 'endDate' | 'end';

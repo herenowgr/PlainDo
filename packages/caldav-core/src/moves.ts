@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import { calendarCollectionKey, canWriteCalendar } from './calendars.ts';
 import type { CalendarAccount } from './calendars.ts';
-import { parseCalendar } from './calendarEvents.ts';
+import { androidReminderMethodProperty, parseCalendar } from './calendarEvents.ts';
 import type { CalendarOccurrence, EventResource } from './calendarEvents.ts';
 import { isStrongEtag } from './etag.ts';
 import { changeCalendarEvent, matchesOpenXchangeWrite, readCalendarEvent, sameCalendarData, writeCalendarEvent } from './events.ts';
@@ -25,7 +25,8 @@ export function canMoveCalendarEvent(event: CalendarOccurrence) {
   const root = parseCalendar(source.data);
   const entries = root.getAllSubcomponents('vevent');
   return entries.length === 1 && !root.hasProperty('method') && !entries[0].hasProperty('organizer') &&
-    !entries[0].hasProperty('attendee') && !entries[0].hasProperty('recurrence-id');
+    !entries[0].hasProperty('attendee') && !entries[0].hasProperty('recurrence-id') &&
+    !entries[0].getAllSubcomponents('valarm').some((alarm) => alarm.hasProperty(androidReminderMethodProperty));
 }
 
 type MoveSide = { account: CalendarAccount; transport: EventTransport; readCache: () => Promise<CalendarCache> };

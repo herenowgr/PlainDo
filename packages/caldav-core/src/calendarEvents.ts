@@ -141,17 +141,26 @@ export function calendarWallTime(instant: Date, zone: string) {
 }
 
 export const maximumCalendarReminderMinutes = 2_147_483_647;
+export const androidReminderMethodProperty = 'x-plaindo-android-reminder-method';
 
-export function calendarReminderMinutes(value: string) {
+export function calendarReminderEntries(value: string) {
   if (!value || value === 'existing') return [];
-  const minutes = value.split(',').map((item) => /^\d+$/u.test(item) ? Number(item) : NaN);
-  if (minutes.length > 3 || minutes.some((item) => !Number.isSafeInteger(item) || item > maximumCalendarReminderMinutes)) {
+  const entries = [...new Set(value.split(','))].map((item) => {
+    const match = /^(email:)?(\d+)$/u.exec(item);
+    return { minutes: match ? Number(match[2]) : NaN, email: !!match?.[1] };
+  });
+  if (value.split(',').length > 3 || entries.some(({ minutes }) => !Number.isSafeInteger(minutes) || minutes > maximumCalendarReminderMinutes)) {
     throw new Error('Choose a valid reminder.');
   }
-  return [...new Set(minutes)];
+  return entries;
 }
 
-function alarmMinutes(alarm: Component) {
+export function calendarReminderMinutes(value: string) {
+  return [...new Set(calendarReminderEntries(value).map(({ minutes }) => minutes))];
+}
+
+function alarmMinutes(alarm: Component, includeEmail = false) {
+  if (!includeEmail && text(alarm, androidReminderMethodProperty) === 'EMAIL') return;
   const trigger = alarm.getFirstPropertyValue('trigger');
   const seconds = trigger instanceof ICAL.Duration ? trigger.toSeconds() : NaN;
   const related = alarm.getFirstProperty('trigger')?.getParameter('related');
@@ -160,9 +169,11 @@ function alarmMinutes(alarm: Component) {
 }
 
 function alarmValue(component: Component) {
-  const minutes = component.getAllSubcomponents('valarm').map(alarmMinutes);
+  const alarms = component.getAllSubcomponents('valarm');
+  const minutes = alarms.map((alarm) => alarmMinutes(alarm, true));
   return minutes.length <= 3 && minutes.every((value) => value !== undefined && value <= maximumCalendarReminderMinutes)
-    ? minutes.join(',') : 'existing';
+    ? minutes.map((value, index) => text(alarms[index], androidReminderMethodProperty) === 'EMAIL' ? `email:${value}` : value).join(',')
+    : 'existing';
 }
 
 function draftFrom(event: InstanceType<typeof ICAL.Event>, start: Time, end: Time, calendar: string): EventDraft {
@@ -261,7 +272,7 @@ function occurrenceCollector(source: EventResource, restriction: CalendarOccurre
     if (range && (lastDate < range.from || shown.date >= range.to)) return;
     const key = `${source.url}\n${event.uid}\n${recurrence ? identity(recurrence) : ''}`;
     const draft = draftFrom(event, start, end, source.calendar);
-    const offsets = [...new Set(event.component.getAllSubcomponents('valarm').map(alarmMinutes)
+    const offsets = [...new Set(event.component.getAllSubcomponents('valarm').map((alarm) => alarmMinutes(alarm))
       .filter((minutes): minutes is number => minutes !== undefined))];
     const localStart = !start.isDate && isFloating(start) ? start.toString() : undefined;
     const reminders = offsets.map((minutes) => ({ minutes, at: actualStart.toJSDate().getTime() - minutes * 60_000, localStart }));
@@ -487,9 +498,13 @@ function updateEvent(root: Component, component: Component, draft: EventDraft, o
   alignUntil(component, previousStart instanceof ICAL.Time ? previousStart : undefined);
   if (draft.alarm !== original?.alarm && draft.alarm !== 'existing') {
     component.removeAllSubcomponents('valarm');
-    for (const minutes of calendarReminderMinutes(draft.alarm)) {
+    for (const { minutes, email } of calendarReminderEntries(draft.alarm)) {
+      if (email && !/^https:\/\/android-[0-9a-f-]{36}\.android-calendar\.invalid\//u.test(draft.calendar)) {
+        throw new Error('Choose an Android calendar that supports email reminders.');
+      }
       const alarm = new ICAL.Component('valarm');
       alarm.addPropertyWithValue('action', 'DISPLAY');
+      if (email) alarm.addPropertyWithValue(androidReminderMethodProperty, 'EMAIL');
       alarm.addPropertyWithValue('description', title);
       alarm.addPropertyWithValue('trigger', ICAL.Duration.fromSeconds(-minutes * 60));
       component.addSubcomponent(alarm);
