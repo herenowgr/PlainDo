@@ -118,7 +118,7 @@ export function Help({ storage, onBack }: { storage?: StorageProvider; onBack: (
           Under <b>Appearance</b> you pick a color and an icon for the view.</p>
       </Topic>
       <Topic title="Calendar">
-        <p>From <b>Connect calendar</b>, choose <b>Android calendars</b> or <b>CalDAV</b>. Enter your CalDAV account URL to find its calendars, or enter a specific calendar URL to connect just that calendar. Choose what to show and tap <b>Done</b> to start syncing. Home shows today’s count. Open Calendar for the Day, Week, Month or Agenda view.</p>
+        <p>From <b>Connect calendar</b>, choose <b>Android calendars</b> or <b>CalDAV</b>. Enter your CalDAV account URL to find its calendars, or enter a specific calendar URL to connect just that calendar. Choose what to show and tap <b>Done</b> to start syncing. Home shows today’s count. Open Calendar for Day, Week, Month or Agenda. The Agenda heading shows the 30-day range covered by the list.</p>
         <p>To refresh calendars, pull down from the top of the Calendar view and release when prompted, or use <b>Settings → Calendar → Sync now</b>.</p>
         <p>If a CalDAV refresh is incomplete, PlainDo keeps previously saved events it could not verify and tries again on the next sync.</p>
         <p>On Android, the event editor uses 24-hour time for the start and end of an event.</p>

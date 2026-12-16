@@ -19,6 +19,7 @@ import { eventGridColor } from './eventGridColor.ts';
 import { CalendarVisibilityButton, DesktopCalendarVisibility } from './CalendarVisibility.tsx';
 import { CalendarConnection } from './CalendarHome.tsx';
 import { usePullToRefresh } from '../webdav/usePullToRefresh.ts';
+import { windowsDesktop } from '../../platform/windows.ts';
 
 type Mode = 'day' | 'week' | 'month' | 'agenda';
 const modes: Record<Mode, string> = { day: 'Day', week: 'Week', month: 'Month', agenda: 'Agenda' };
@@ -28,6 +29,7 @@ const weekdayLabels = new Intl.DateTimeFormat(undefined, { weekday: 'short', tim
 const labelDate = (date: string) => new Date(date + 'T00:00:00Z');
 const weekStart = (date: string) => offsetDays(date, -((localMidnight(date).getDay() + 6) % 7));
 const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const agendaDays = 30;
 
 const monthStart = (date: string) => `${date.slice(0, 7)}-01`;
 
@@ -79,9 +81,12 @@ export function CalendarEvents({ account, sync, onClose, trigger, searchResult, 
   // Reuse the expanded events when switching views within this month.
   const end = offsetDays(shiftMonth(first, 1), 29);
   const { events, invalid, missing, preparing } = useCalendarFeed(account, sync.cache, gridStart, end, !searchResult);
-  const agendaEnd = mode === 'agenda' ? offsetDays(date, 30) : date;
-  const title = mode === 'month' ? monthLabels.format(labelDate(first)) : mode === 'week'
-    ? shortDate.formatRange(labelDate(week), labelDate(offsetDays(week, 6))) : formatDay(date);
+  const agendaEnd = mode === 'agenda' ? offsetDays(date, agendaDays) : date;
+  const showAgendaRange = mode === 'agenda' && !windowsDesktop;
+  const title = mode === 'month' ? monthLabels.format(labelDate(first))
+    : mode === 'week' ? shortDate.formatRange(labelDate(week), labelDate(offsetDays(week, 6)))
+    : showAgendaRange ? shortDate.formatRange(labelDate(date), labelDate(offsetDays(agendaEnd, -1)))
+    : formatDay(date);
   const currentDay = (mode === 'day' || mode === 'agenda') && date === today;
   const writable = account.calendars.some((calendar) => calendar.visible && canWriteCalendar(calendar));
   const selected = editing?.event;
@@ -117,7 +122,7 @@ export function CalendarEvents({ account, sync, onClose, trigger, searchResult, 
 
   function navigate(amount: number) {
     setDate((current) => mode === 'month' ? shiftMonth(current, amount)
-      : offsetDays(current, amount * (mode === 'agenda' ? 30 : mode === 'week' ? 7 : 1)));
+      : offsetDays(current, amount * (mode === 'agenda' ? agendaDays : mode === 'week' ? 7 : 1)));
   }
 
   function openDay(day: string) {
@@ -193,8 +198,8 @@ export function CalendarEvents({ account, sync, onClose, trigger, searchResult, 
         </div>
       </div> : <div className="calendar-range">
         <button type="button" className="text-button calendar-nav" aria-label="Previous period" onClick={() => navigate(-1)}><ArrowLeft aria-hidden size={18} /></button>
-        <h3 ref={period} tabIndex={-1} aria-current={currentDay ? 'date' : undefined}>
-          {currentDay && <span className="calendar-current-label">Today · </span>}{title}
+        <h3 ref={period} tabIndex={-1} aria-current={currentDay && !showAgendaRange ? 'date' : undefined}>
+          {currentDay && !showAgendaRange && <span className="calendar-current-label">Today · </span>}{title}
         </h3>
         <button type="button" className="text-button calendar-nav" aria-label="Next period" onClick={() => navigate(1)}><ArrowRight aria-hidden size={18} /></button>
       </div>}
@@ -270,7 +275,7 @@ function Agenda({ from, today, events, loading, todayEmpty, account, onOpen }: {
     {todayEmpty && <p className="empty calendar-agenda-today">No events today.</p>}
     {[...groups].map(([date, rows]) => <section key={date}>
       <h3 aria-current={date === today ? 'date' : undefined}>
-        {date === today && from !== today && <span className="calendar-current-label">Today · </span>}{formatDay(date)}
+        {date === today && (!windowsDesktop || from !== today) && <span className="calendar-current-label">Today · </span>}{formatDay(date)}
       </h3>
       <EventList events={rows} account={account} onOpen={onOpen} />
     </section>)}
