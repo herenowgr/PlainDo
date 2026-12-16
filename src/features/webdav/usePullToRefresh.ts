@@ -35,7 +35,7 @@ export function usePullToRefresh(enabled: boolean, surface: string | null, refre
       if (event.target instanceof Element) {
         const dialog = event.target.closest('dialog');
         if (dialog && dialog !== scrollArea) return;
-        if (event.target.closest('details, input, select, textarea, [contenteditable]')) return;
+        if (event.target.closest('details, input, select, textarea, [contenteditable], [data-calendar-drag-source]')) return;
       }
       const { identifier: id, clientX: x, clientY: y } = event.touches[0];
       start = { id, x, y };

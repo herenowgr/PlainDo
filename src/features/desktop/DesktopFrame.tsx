@@ -47,6 +47,7 @@ export function DesktopFrame({ lists, listGroup, contexts, settings, help, views
   return <div className="desktop-frame">
     <header className="desktop-bar">
       <span>PlainDo</span>
+      <div id="desktop-calendar-notice" />
       <div className="desktop-tools">
         {views && <button type="button" className="desktop-icon-button" aria-label="My Views" title="My Views"
           aria-pressed={views.active} disabled={views.disabled} onClick={views.toggle}>

@@ -4,11 +4,12 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { CalendarAccount } from '../../calendar/calendars.ts';
 import { offsetDays } from '../../calendar/events.ts';
 import { localDate } from '../../core/models/collection.ts';
-import type { CalendarCache } from '../../sync/caldav/offline.ts';
+import type { CalendarSync } from '../calendar/useCalendarSync.ts';
 import { useCalendar } from '../calendar/CalendarContext.tsx';
 import { useCalendarFeed } from '../calendar/useCalendarFeed.ts';
 import { DesktopTimeline } from './DesktopTimeline.tsx';
 import { DesktopCalendarVisibility } from '../calendar/CalendarVisibility.tsx';
+import { useCalendarReschedule } from '../calendar/useCalendarReschedule.tsx';
 
 const shortDate = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 
@@ -16,9 +17,9 @@ export function DesktopToday({ onOpenDay, acceptsTask }: { onOpenDay: (date: str
   const [date, setDate] = useState(localDate);
   const calendar = useCalendar();
   const account = calendar?.account;
-  return <>
+  return <div data-calendar-reschedule>
     <div className="desktop-day-picker">
-      <button type="button" className="desktop-icon-button" aria-label="Previous day" onClick={() => setDate(offsetDays(date, -1))}>
+      <button type="button" className="desktop-icon-button" aria-label="Previous day" data-calendar-drop-date={offsetDays(date, -1)} onClick={() => setDate(offsetDays(date, -1))}>
         <ChevronLeft aria-hidden size="1em" />
       </button>
       <details>
@@ -27,7 +28,7 @@ export function DesktopToday({ onOpenDay, acceptsTask }: { onOpenDay: (date: str
           if (event.currentTarget.value) setDate(event.currentTarget.value);
         }} /></label>
       </details>
-      <button type="button" className="desktop-icon-button" aria-label="Next day" onClick={() => setDate(offsetDays(date, 1))}>
+      <button type="button" className="desktop-icon-button" aria-label="Next day" data-calendar-drop-date={offsetDays(date, 1)} onClick={() => setDate(offsetDays(date, 1))}>
         <ChevronRight aria-hidden size="1em" />
       </button>
     </div>
@@ -37,12 +38,16 @@ export function DesktopToday({ onOpenDay, acceptsTask }: { onOpenDay: (date: str
     </div>
     {account && calendar ? <>
       <DesktopCalendarVisibility />
-      <DayEvents account={account} cache={calendar.sync.cache} date={date} open={() => onOpenDay(date)} acceptsTask={acceptsTask} />
+      <DayEvents account={account} sync={calendar.sync} date={date} open={() => onOpenDay(date)} acceptsTask={acceptsTask} />
     </> : calendar && <button type="button" className="text-button" onClick={() => onOpenDay(date, true)}>Connect calendar</button>}
-  </>;
+  </div>;
 }
 
-function DayEvents({ account, cache, date, open, acceptsTask }: { account: CalendarAccount; cache: CalendarCache; date: string; open: () => void; acceptsTask?: boolean }) {
-  const { events, preparing } = useCalendarFeed(account, cache, date, offsetDays(date, 1));
-  return <DesktopTimeline events={events} account={account} date={date} open={open} preparing={preparing} acceptsTask={acceptsTask} />;
+function DayEvents({ account, sync, date, open, acceptsTask }: { account: CalendarAccount; sync: CalendarSync; date: string; open: () => void; acceptsTask?: boolean }) {
+  const { events, preparing } = useCalendarFeed(account, sync.cache, date, offsetDays(date, 1));
+  const reschedule = useCalendarReschedule(account, sync);
+  return <>{reschedule.feedback}
+    <DesktopTimeline events={events} account={account} date={date} open={open} preparing={preparing}
+      acceptsTask={acceptsTask} dragSource={reschedule.source} />
+  </>;
 }

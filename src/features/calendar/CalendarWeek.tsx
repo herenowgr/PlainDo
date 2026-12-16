@@ -6,6 +6,7 @@ import type { CalendarAccount } from '../../calendar/calendars.ts';
 import { offsetDays } from '../../calendar/events.ts';
 import type { CalendarOccurrence } from '../../calendar/events.ts';
 import { eventGridColor } from './eventGridColor.ts';
+import type { CalendarDragSource } from './useCalendarReschedule.tsx';
 
 const minutesPerDay = 24 * 60;
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short', timeZone: 'UTC' });
@@ -40,9 +41,10 @@ function layoutDay(events: CalendarOccurrence[], day: string) {
   return groups.flatMap(({ slots, laneEnds }) => slots.map((slot) => ({ ...slot, lanes: laneEnds.length })));
 }
 
-export function CalendarWeek({ start, selected, today, events, account, onDate, onOpen }: {
+export function CalendarWeek({ start, selected, today, events, account, onDate, onOpen, dragSource }: {
   start: string; selected: string; today: string; events: CalendarOccurrence[]; account: CalendarAccount;
   onDate: (date: string) => void; onOpen: (event: CalendarOccurrence, date: string) => void;
+  dragSource: CalendarDragSource;
 }) {
   const hours = useRef<HTMLDivElement>(null);
   const firstHour = useRef<HTMLSpanElement>(null);
@@ -64,13 +66,14 @@ export function CalendarWeek({ start, selected, today, events, account, onDate, 
     const label = [event.title, when, calendar?.name].filter(Boolean).join(' · ');
     return <button type="button" className="calendar-week-event" key={event.key} title={label} aria-label={label}
       style={{ ...eventGridColor(calendar && calendarDisplayColor(calendar)), ...placement }}
-      onClick={() => onOpen(event, day)}><span>{event.title}</span></button>;
+      {...dragSource(event, day)} onClick={() => onOpen(event, day)}><span>{event.title}</span></button>;
   }
 
   return <section className="calendar-week" aria-label="Week schedule">
     <div className="calendar-week-columns calendar-week-head">
       <span aria-hidden />
       {days.map(({ day, label }) => <button key={day} type="button" className="text-button calendar-week-date"
+        data-calendar-drop-date={day}
         aria-current={day === today ? 'date' : undefined} aria-pressed={day === selected}
         aria-label={fullDay.format(label)} onClick={() => onDate(day)}>
         <span>{weekday.format(label)}</span><strong>{Number(day.slice(-2))}</strong>
@@ -78,7 +81,7 @@ export function CalendarWeek({ start, selected, today, events, account, onDate, 
     </div>
     {days.some(({ allDay }) => allDay.length > 0) && <div className="calendar-week-columns calendar-week-all-day">
       <span>All day</span>
-      {days.map(({ day, label, allDay }) => <div key={day} role="group" aria-label={fullDay.format(label)}>
+      {days.map(({ day, label, allDay }) => <div key={day} data-calendar-drop-date={day} role="group" aria-label={fullDay.format(label)}>
         {allDay.map((event) => eventButton(event, day))}
       </div>)}
     </div>}
@@ -86,7 +89,8 @@ export function CalendarWeek({ start, selected, today, events, account, onDate, 
       <div className="calendar-week-columns calendar-week-timeline">
         <div className="calendar-week-times" aria-hidden>{Array.from({ length: 24 }, (_, hour) =>
           <span key={hour} ref={hour === 8 ? firstHour : undefined}>{hourLabel.format(Date.UTC(2020, 0, 1, hour))}</span>)}</div>
-        {days.map(({ day, label, timed }) => <div key={day} className="calendar-week-lane" role="group" aria-label={fullDay.format(label)}>
+        {days.map(({ day, label, timed }) => <div key={day} className="calendar-week-lane" role="group" aria-label={fullDay.format(label)}
+          data-calendar-drop-date={day} data-calendar-drop-minutes={minutesPerDay}>
           {timed.map(({ event, start, end, lane, lanes }) => eventButton(event, day, {
             insetBlockStart: `${100 * start / minutesPerDay}%`, blockSize: `${100 * (end - start) / minutesPerDay}%`,
             insetInlineStart: `${100 * lane / lanes}%`, inlineSize: `${100 / lanes}%`,

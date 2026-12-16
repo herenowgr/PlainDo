@@ -90,8 +90,10 @@ For CalDAV reminders at the scheduled time, turn on **Settings → Notifications
 
 Use Day, Week, Month or Agenda. Home shows how many events you have today. You can move a compatible list item to the calendar, or move a single editable event back to a list. PlainDo keeps the source until it confirms the save at the destination. A transfer already underway can finish while its calendar is hidden.
 
+Drag a standalone event in Day, Week or Month to reschedule it. On Android, touch and hold first. Drop on a date to keep its time or on the hour grid to change it, then use **Undo** if needed.
+
 <p align="center">
-  <img src="assets/readme/calendar.webp" alt="Calendar Day view with three events and Week view with colored all-day and timed events" width="460">
+  <img src="assets/readme/calendar.webp" alt="Calendar Day timeline and Week grid with all-day and timed events" width="460">
 </p>
 
 ### Checklists

@@ -20,6 +20,8 @@ import { CalendarVisibilityButton, DesktopCalendarVisibility } from './CalendarV
 import { CalendarConnection } from './CalendarHome.tsx';
 import { usePullToRefresh } from '../webdav/usePullToRefresh.ts';
 import { windowsDesktop } from '../../platform/windows.ts';
+import { useCalendarReschedule } from './useCalendarReschedule.tsx';
+import type { CalendarDragSource } from './useCalendarReschedule.tsx';
 
 type Mode = 'day' | 'week' | 'month' | 'agenda';
 const modes: Record<Mode, string> = { day: 'Day', week: 'Week', month: 'Month', agenda: 'Agenda' };
@@ -152,6 +154,7 @@ export function CalendarEvents({ account, sync, onClose, trigger, searchResult, 
     busy: !checked, error: checked?.error, retry: () => setVersionAttempt((attempt) => attempt + 1),
   } : undefined;
   const preview = event && !!eventEditRestriction(event, account.calendars.find(({ url }) => url === event.source.calendar));
+  const reschedule = useCalendarReschedule(account, sync, inline);
   const { marker, gesture } = usePullToRefresh(!inline && !editing && !sync.busy, mode, sync.sync, '.calendar-browse-workspace');
 
   const workspace = editing ? 'calendar-edit-workspace' : `calendar-browse-workspace calendar-${mode}-workspace`;
@@ -192,16 +195,16 @@ export function CalendarEvents({ account, sync, onClose, trigger, searchResult, 
       {inline ? <div className="desktop-calendar-range">
         <h3 ref={period} tabIndex={-1} aria-current={currentDay ? 'date' : undefined}>{title}</h3>
         <div className="record-controls">
-          <button type="button" className="desktop-icon-button" aria-label="Previous period" onClick={() => navigate(-1)}><ArrowLeft aria-hidden size={16} /></button>
+          <button type="button" className="desktop-icon-button" aria-label="Previous period" data-calendar-drop-date={mode === 'day' ? offsetDays(date, -1) : undefined} onClick={() => navigate(-1)}><ArrowLeft aria-hidden size={16} /></button>
           <button type="button" className="text-button" onClick={() => setDate(today)}>Today</button>
-          <button type="button" className="desktop-icon-button" aria-label="Next period" onClick={() => navigate(1)}><ArrowRight aria-hidden size={16} /></button>
+          <button type="button" className="desktop-icon-button" aria-label="Next period" data-calendar-drop-date={mode === 'day' ? offsetDays(date, 1) : undefined} onClick={() => navigate(1)}><ArrowRight aria-hidden size={16} /></button>
         </div>
       </div> : <div className="calendar-range">
-        <button type="button" className="text-button calendar-nav" aria-label="Previous period" onClick={() => navigate(-1)}><ArrowLeft aria-hidden size={18} /></button>
+        <button type="button" className="text-button calendar-nav" aria-label="Previous period" data-calendar-drop-date={mode === 'day' ? offsetDays(date, -1) : undefined} onClick={() => navigate(-1)}><ArrowLeft aria-hidden size={18} /></button>
         <h3 ref={period} tabIndex={-1} aria-current={currentDay && !showAgendaRange ? 'date' : undefined}>
           {currentDay && !showAgendaRange && <span className="calendar-current-label">Today · </span>}{title}
         </h3>
-        <button type="button" className="text-button calendar-nav" aria-label="Next period" onClick={() => navigate(1)}><ArrowRight aria-hidden size={18} /></button>
+        <button type="button" className="text-button calendar-nav" aria-label="Next period" data-calendar-drop-date={mode === 'day' ? offsetDays(date, 1) : undefined} onClick={() => navigate(1)}><ArrowRight aria-hidden size={18} /></button>
       </div>}
       {!inline && (mode === 'agenda' || mode === 'day') && <div className="calendar-view-actions">
         <label>Date <input type="date" value={date}
@@ -209,24 +212,25 @@ export function CalendarEvents({ account, sync, onClose, trigger, searchResult, 
       </div>}
       {missing && !sync.busy && <p>Some calendars are unavailable on this device.</p>}
       {invalid && <p className="error" role="alert">Some events could not be displayed.</p>}
-      {mode === 'month' && <MonthGrid start={gridStart} date={date} today={today} events={events} account={account} onDate={openDay} />}
+      {mode === 'month' && <MonthGrid start={gridStart} date={date} today={today} events={events} account={account} onDate={openDay} dragSource={reschedule.source} />}
       {mode === 'week' && <CalendarWeek start={week} selected={date} today={today} events={events} account={account}
-        onDate={openDay} onOpen={(event, day) => { setDate(day); setEditing({ event }); }} />}
+        onDate={openDay} dragSource={reschedule.source} onOpen={(event, day) => { setDate(day); setEditing({ event }); }} />}
       {mode === 'agenda' ? <Agenda from={date} today={today} events={events.filter((event) => event.date < agendaEnd && event.lastDate >= date)}
         loading={preparing} todayEmpty={currentDay && !preparing && !sync.busy && !missing && !invalid && !events.some((event) => shownOn(event, today))}
-        account={account} onOpen={(event) => setEditing({ event })} /> : mode === 'day' && (inline
-        ? <DesktopTimeline events={events.filter((event) => shownOn(event, date))} account={account} date={date} preparing={preparing} open={(event) => setEditing({ event })} />
-        : <EventList loading={preparing} events={events.filter((event) => shownOn(event, date))} account={account} onOpen={(event) => setEditing({ event })} />)}
+        account={account} onOpen={(event) => setEditing({ event })} /> : mode === 'day' &&
+        <DesktopTimeline events={events.filter((event) => shownOn(event, date))} account={account} date={date}
+          dragSource={reschedule.source} spacious={!windowsDesktop} preparing={preparing} open={(event) => setEditing({ event })} />}
+      {reschedule.feedback}
   </>;
   if (inline) {
     const pane = document.getElementById('desktop-event-editor');
     return <section className="desktop-calendar-view" aria-labelledby="calendar-view-title">
-      <div inert={!!editing || undefined}>{browser}</div>
+      <div data-calendar-reschedule inert={!!editing || undefined}>{browser}</div>
       {editing && (pane ? createPortal(editor, pane) : editor)}
     </section>;
   }
   return <dialog className={preview ? 'calendar-dialog calendar-event-preview' : `calendar-dialog calendar-workspace ${workspace}`}
-    ref={dialog} aria-labelledby={editing ? 'event-editor-title' : 'calendar-view-title'} onCancel={(event) => {
+    ref={dialog} data-calendar-reschedule aria-labelledby={editing ? 'event-editor-title' : 'calendar-view-title'} onCancel={(event) => {
     event.preventDefault();
     if (!editing) { backToCalendarOrigin(); return; }
     const action = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-android-back]')]
@@ -237,8 +241,9 @@ export function CalendarEvents({ account, sync, onClose, trigger, searchResult, 
   </dialog>;
 }
 
-function MonthGrid({ start, date, today, events, account, onDate }: {
-  start: string; date: string; today: string; events: CalendarOccurrence[]; account: CalendarAccount; onDate: (date: string) => void;
+function MonthGrid({ start, date, today, events, account, onDate, dragSource }: {
+  start: string; date: string; today: string; events: CalendarOccurrence[]; account: CalendarAccount;
+  onDate: (date: string) => void; dragSource: CalendarDragSource;
 }) {
   const colors = new Map(account.calendars.map((calendar) => [calendar.url, calendarDisplayColor(calendar)]));
   return <div className="calendar-month" aria-label="Days of the month">
@@ -248,11 +253,12 @@ function MonthGrid({ start, date, today, events, account, onDate }: {
       const daily = events.filter((event) => shownOn(event, day));
       const count = daily.length;
       return <button type="button" key={day} className="calendar-date" data-outside={day.slice(0, 7) !== date.slice(0, 7) || undefined}
+        data-calendar-drop-date={day}
         aria-current={day === today ? 'date' : undefined} aria-pressed={date === day}
         aria-label={`${formatDay(day)}, ${count} ${count === 1 ? 'event' : 'events'}`} onClick={() => onDate(day)}>
         <span className="calendar-date-number">{Number(day.slice(-2))}</span>
         <span className="calendar-date-events" aria-hidden>
-          {daily.slice(0, 2).map((event) => <span className="calendar-date-event" key={event.key}
+          {daily.slice(0, 2).map((event) => <span className="calendar-date-event" key={event.key} {...dragSource(event, day)}
             style={eventGridColor(colors.get(event.source.calendar))}>{event.title}</span>)}
           {count > 2 && <small>+{count - 2}</small>}
         </span>
