@@ -76,7 +76,9 @@ More about PlainDo, GTD and the GTD.txt format at **[plaindo.eu](https://plaindo
 
 Open **Calendar → Connect calendar** and choose **Android calendars** or **CalDAV**. Show calendars already available to Android, including Google Calendar when it syncs to your device, or create a device-only calendar. Android calendars and calendars from one or more CalDAV accounts appear together. Open **Calendars** to choose what to show, set a writable **Default calendar**, or use **Add calendar**.
 
-CalDAV starts syncing when you confirm your calendar selection. To refresh calendars, pull down from the top of the Calendar view and release, or choose **Settings → Calendar → Sync now**. The Android event editor uses 24-hour time.
+Connect CalDAV with an account URL to discover its calendars, or enter a specific calendar URL to connect just that calendar. Sync starts when you confirm your selection. To refresh calendars, pull down from the top of the Calendar view and release, or choose **Settings → Calendar → Sync now**.
+
+The Android event editor uses 24-hour time. In a writable Android calendar, use **More details → Repeat** to create a repeating event. When editing or deleting a series, choose **This event** or **All events**. Under **More details → Reminders**, you can set up to three alerts.
 
 If a CalDAV refresh is incomplete, PlainDo keeps previously saved events it could not verify and retries on the next sync.
 
