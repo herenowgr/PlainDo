@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import { useEffect, useState } from 'react';
-import { enablePreciseCalendarReminders, enableReminders, openExactAlarmSettings, openReminderSettings, reminderStatus } from '../../platform/reminders.ts';
+import { enableReminders, openExactAlarmSettings, openReminderSettings, reminderStatus } from '../../platform/reminders.ts';
 import type { ReminderStatus } from '../../platform/reminders.ts';
 
 export function ReminderSettings({ syncProblem }: { syncProblem: string }) {
@@ -10,7 +10,7 @@ export function ReminderSettings({ syncProblem }: { syncProblem: string }) {
   const failure = 'Reminder settings could not be opened. Try again.';
   const taskBlocked = !!status?.enabled && !status.allowed;
   const calendarBlocked = !!status?.calendarEnabled && !status.calendarAllowed;
-  const preciseBlocked = !!status?.preciseCalendarEnabled && !status.preciseCalendarAllowed;
+  const preciseBlocked = !!status?.calendarEnabled && status.calendarAllowed && !status.preciseCalendarAllowed;
 
   useEffect(() => {
     let active = true;
@@ -32,10 +32,10 @@ export function ReminderSettings({ syncProblem }: { syncProblem: string }) {
     };
   }, []);
 
-  async function setEnabled(enabled: boolean, kind: 'task' | 'calendar' | 'precise') {
+  async function setEnabled(enabled: boolean, kind: 'task' | 'calendar') {
     setBusy(true);
     setError('');
-    try { setStatus(await (kind === 'precise' ? enablePreciseCalendarReminders(enabled) : enableReminders(enabled, kind))); }
+    try { setStatus(await enableReminders(enabled, kind)); }
     catch { setError('Could not update reminders. Try again.'); }
     finally { setBusy(false); }
   }
@@ -61,23 +61,18 @@ export function ReminderSettings({ syncProblem }: { syncProblem: string }) {
     <p id="reminder-description">Get a reminder for actions and waiting items due today, and when a tickler moves to Inbox.</p>
     <label className="settings-toggle">
       <input type="checkbox" checked={status?.calendarEnabled ?? false} disabled={!status || busy}
-        aria-describedby={calendarBlocked ? 'reminder-blocked calendar-reminder-description' : 'calendar-reminder-description'}
+        aria-describedby={calendarBlocked ? 'reminder-blocked calendar-reminder-description'
+          : preciseBlocked ? 'calendar-reminder-description exact-reminder-blocked' : 'calendar-reminder-description'}
         onChange={(event) => void setEnabled(event.currentTarget.checked, 'calendar')} />
-      Calendar notifications
-      {calendarBlocked && <small className="reminder-requested" aria-hidden>Requested</small>}
+      Calendar reminders
+      {(calendarBlocked || preciseBlocked) && <small className="reminder-requested" aria-hidden>Requested</small>}
     </label>
-    <p id="calendar-reminder-description">Get reminders set on events in visible calendars.</p>
-    {status?.calendarEnabled && <>
-      <label className="settings-toggle">
-        <input type="checkbox" checked={!!status.preciseCalendarEnabled} disabled={busy}
-          aria-describedby="precise-reminder-description"
-          onChange={(event) => void setEnabled(event.currentTarget.checked, 'precise')} />
-        Precise calendar reminders
-      </label>
-      <p id="precise-reminder-description">Use the scheduled time for CalDAV reminders.{preciseBlocked && ' Android access is needed for precise delivery.'}</p>
-      {preciseBlocked && <button type="button" className="text-button" onClick={() => void openExactAlarmSettings().catch(() => setError(failure))}>
+    <p id="calendar-reminder-description">Get CalDAV reminders at their scheduled time.</p>
+    {preciseBlocked && <>
+      <p id="exact-reminder-blocked" role="status">Allow Alarms &amp; reminders in Android to receive calendar reminders.</p>
+      <button type="button" className="text-button" onClick={() => void openExactAlarmSettings().catch(() => setError(failure))}>
         Open Alarms &amp; reminders
-      </button>}
+      </button>
     </>}
     {(error || syncProblem) && <p className="error" role="alert">{error || syncProblem}</p>}
     {!status && error && <button type="button" className="text-button" onClick={() => {

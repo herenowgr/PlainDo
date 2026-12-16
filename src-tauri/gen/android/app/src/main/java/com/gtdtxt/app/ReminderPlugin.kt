@@ -63,7 +63,7 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
                         activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                         activity.runOnUiThread { requestPermissionForAlias("notifications", invoke, "permissionResult") }
                     } else {
-                        invoke.resolve(status())
+                        finishEnable(invoke, args)
                     }
                 }
                 "update" -> {
@@ -73,11 +73,6 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
                 "calendar" -> {
                     Reminders.updateCalendar(activity, args.events.orEmpty())
                     invoke.resolve()
-                }
-                "preciseCalendar" -> {
-                    Reminders.setPreciseCalendarEnabled(activity, args.enabled)
-                    if (args.enabled && !Reminders.preciseCalendarAllowed(activity)) openExactAlarmSettings()
-                    invoke.resolve(status())
                 }
                 "exactAlarmSettings" -> {
                     openExactAlarmSettings()
@@ -102,14 +97,23 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
     @Keep
     @PermissionCallback
     fun permissionResult(invoke: Invoke) {
-        Reminders.reconcile(activity)
-        Reminders.reconcileCalendar(activity)
+        try {
+            Reminders.reconcile(activity)
+            Reminders.reconcileCalendar(activity)
+            finishEnable(invoke, invoke.parseArgs(ReminderArgs::class.java))
+        } catch (_: Exception) {
+            invoke.reject("Reminder settings could not be updated.")
+        }
+    }
+
+    private fun finishEnable(invoke: Invoke, args: ReminderArgs) {
+        if (args.enabled && args.kind == "calendar" && Reminders.calendarAllowed(activity) &&
+            !Reminders.preciseCalendarAllowed(activity)) openExactAlarmSettings()
         invoke.resolve(status())
     }
 
     private fun status() = JSObject().put("enabled", Reminders.enabled(activity)).put("allowed", Reminders.allowed(activity))
         .put("calendarEnabled", Reminders.calendarEnabled(activity)).put("calendarAllowed", Reminders.calendarAllowed(activity))
-        .put("preciseCalendarEnabled", Reminders.preciseCalendarEnabled(activity))
         .put("preciseCalendarAllowed", Reminders.preciseCalendarAllowed(activity))
 
     private fun openExactAlarmSettings() {

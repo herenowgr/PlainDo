@@ -35,7 +35,6 @@ internal object Reminders {
 
     fun enabled(context: Context) = preferences(context).getBoolean("enabled", false)
     fun calendarEnabled(context: Context) = preferences(context).getBoolean("calendarEnabled", false)
-    fun preciseCalendarEnabled(context: Context) = preferences(context).getBoolean("preciseCalendarEnabled", false)
     fun preciseCalendarAllowed(context: Context) = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
         context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
@@ -58,12 +57,6 @@ internal object Reminders {
     }
 
     @Synchronized
-    fun setPreciseCalendarEnabled(context: Context, enabled: Boolean) {
-        check(preferences(context).edit().putBoolean("preciseCalendarEnabled", enabled).commit())
-        reconcileCalendar(context)
-    }
-
-    @Synchronized
     fun updateCalendar(context: Context, events: List<CalendarAlarm>) {
         val saved = preferences(context)
         val payload = JSONArray()
@@ -82,7 +75,7 @@ internal object Reminders {
         val intent = PendingIntent.getBroadcast(context, CALENDAR, Intent(context, ReminderReceiver::class.java)
             .setAction("com.gtdtxt.app.CALENDAR_ALARM"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val alarms = context.getSystemService(AlarmManager::class.java)
-        if (!calendarEnabled(context) || !calendarAllowed(context)) {
+        if (!calendarEnabled(context) || !calendarAllowed(context) || !preciseCalendarAllowed(context)) {
             alarms.cancel(intent)
             manager(context).cancel(CALENDAR)
             return
@@ -114,15 +107,12 @@ internal object Reminders {
         if (next == null) {
             alarms.cancel(intent)
         } else {
-            if (preciseCalendarEnabled(context) && preciseCalendarAllowed(context)) {
-                try {
-                    alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, intent)
-                    return
-                } catch (_: SecurityException) {
-                    // Android may withdraw exact alarm access between the check and scheduling.
-                }
+            try {
+                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, intent)
+            } catch (_: SecurityException) {
+                // Android may withdraw access between the check and scheduling.
+                alarms.cancel(intent)
             }
-            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, intent)
         }
     }
 

@@ -109,7 +109,7 @@ export function Help({ storage, onBack }: { storage?: StorageProvider; onBack: (
           in a shorter month uses its last day. An on-schedule repeat then continues from the saved date.</p>
         <p>On Android, <b>Settings → Notifications</b> can remind you of due items around 9:00 and of ticklers when they reach Inbox.
           Both are off until you turn them on.</p>
-        <p>For CalDAV events, turn on <b>Calendar notifications</b>. <b>Precise calendar reminders</b> uses the scheduled time when you allow exact alarms in Android.</p>
+        <p>For CalDAV events, turn on <b>Calendar reminders</b> and allow <b>Alarms &amp; reminders</b> in Android if asked. This access is required for delivery at the scheduled time.</p>
       </Topic>
       <Topic title="Search, filters and views">
         <p><b>Search</b> looks through every list and your calendar, also without a connection.</p>
