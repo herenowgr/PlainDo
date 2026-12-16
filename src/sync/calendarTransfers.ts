@@ -12,7 +12,7 @@ import { matchingRecord, checkRemovedRecord, transferableRecord, matchesTransfer
 import { parseRecord } from '../core/parser/parseDocument.ts';
 import { advanceJournal } from '../repository/localJournal.ts';
 import type { JournalDocument, JournalStore } from '../repository/localJournal.ts';
-import { matchesOpenXchangeWrite, readCalendarEvent, sameCalendarData } from './caldav/events.ts';
+import { changeCalendarEvent, matchesOpenXchangeWrite, readCalendarEvent, sameCalendarData } from './caldav/events.ts';
 import type { EventTransport } from './caldav/events.ts';
 import type { CalendarCache } from './caldav/offline.ts';
 import { fetchFile } from './webdav/client.ts';
@@ -92,8 +92,24 @@ async function advanceTransfer(
     if (!recordPresent || !matchingRecord(journal.snapshot.collection[file], transfer)) {
       throw new Error('WebDAV did not confirm the intended destination record. The original event has been kept.');
     }
-    await removeVerifiedCalendarSource(calendar.transport, event, transfer.sourceTag, remote);
-    await calendar.storeReceipt(event.url, null);
+    if (transfer.occurrence) {
+      const { etag, data } = transfer.occurrence;
+      const replacement = { ...event, data };
+      const matches = (current: EventResource) => matchesTransferDestination(current, replacement, writeMatcher(event.calendar));
+      let updated = remote;
+      if (!updated || !matches(updated)) {
+        if (!remote || remote.etag !== etag || !sameCalendarData(remote.data, event.data)) {
+          throw new Error('The original calendar series changed. It has been preserved.');
+        }
+        await changeCalendarEvent(calendar.transport, remote, data);
+        updated = await read();
+        if (!updated || !matches(updated)) throw new Error('Calendar has not confirmed the removal of this occurrence.');
+      }
+      await calendar.storeReceipt(event.url, updated);
+    } else {
+      await removeVerifiedCalendarSource(calendar.transport, event, transfer.sourceTag, remote);
+      await calendar.storeReceipt(event.url, null);
+    }
     calendar.refresh();
     return complete();
   }

@@ -11,7 +11,7 @@ import { useCalendar } from './CalendarContext.tsx';
 
 type CalendarTransferContextValue = {
   transfers: readonly CalendarTransfer[] | undefined;
-  moveToList: (event: CalendarOccurrence) => void;
+  moveToList: (event: CalendarOccurrence, copy: boolean) => void;
 };
 
 export const CalendarTransferContext = createContext<CalendarTransferContextValue | null>(null);

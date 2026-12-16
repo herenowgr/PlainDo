@@ -80,9 +80,13 @@ Connect CalDAV with an account URL to discover its calendars, or enter a specifi
 
 The Android event editor uses 24-hour time. In a writable Android calendar, use **More details → Repeat** to create a repeating event. When editing or deleting a series, choose **This event** or **All events**. Under **More details → Reminders**, you can set up to three alerts.
 
+For a standalone Android event with an email reminder, you can edit the event in its current calendar. Use your calendar app to change its reminders or make it repeat.
+
 If a CalDAV refresh is incomplete, PlainDo keeps previously saved events it could not verify and retries on the next sync.
 
-To move a standalone event, choose another writable calendar in **Edit event** and save. For precise timing of CalDAV reminders, use **Settings → Notifications → Precise calendar reminders** and grant Android access if prompted.
+To move a standalone event to another calendar, choose a writable calendar in **Edit event** and save. To turn an event into a task, use **Move to list** and confirm any fields that will be left behind. **Copy to list** keeps the original event in Calendar.
+
+For CalDAV reminders at the scheduled time, turn on **Settings → Notifications → Calendar reminders** and grant **Alarms & reminders** access if Android asks.
 
 Use Day, Week, Month or Agenda. Home shows how many events you have today. You can move a compatible list item to the calendar, or move a single editable event back to a list. PlainDo keeps the source until it confirms the save at the destination. A transfer already underway can finish while its calendar is hidden.
 

@@ -367,7 +367,18 @@ class AndroidCalendarPlugin(private val activity: Activity) : Plugin(activity) {
     ) {
         val minutes = (event["reminders"] as List<*>).map { (it as Number).toInt() }.sorted()
         require(minutes.all { it >= 0 })
-        if (!inherited && minutes == savedAlarms(current).map { it.first }.sorted()) return
+        val saved = savedAlarms(current)
+        val (display, provider) = saved.partition { (minute, method) ->
+            minute >= 0 && (method == R.METHOD_DEFAULT || method == R.METHOD_ALERT)
+        }
+        val requestedProvider = (event["providerReminders"] as? List<*>)?.map { it as String }?.sorted().orEmpty()
+        require(requestedProvider == provider.map { (minute, method) -> "$minute:$method" }.sorted())
+        if (provider.isNotEmpty()) {
+            require(!inherited && event["repeat"] == null && event["recurrenceDates"] == null &&
+                minutes == display.map { it.first }.sorted())
+            return
+        }
+        if (!inherited && minutes == saved.map { it.first }.sorted()) return
         val row = current?.getLong(E._ID)
         if (row != null || inherited) {
             val delete = ContentProviderOperation.newDelete(R.CONTENT_URI)

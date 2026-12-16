@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-import { isTransferableCalendarEvent, newCalendarEvent } from '../calendar/events.ts';
-import { androidEventFields } from '../calendar/androidEvents.ts';
+import { editCalendarEvent, newCalendarEvent, parseCalendar } from '../calendar/events.ts';
+import { androidEventFields, hasAndroidProviderReminders } from '../calendar/androidEvents.ts';
 import type { CalendarOccurrence, EventDraft } from '../calendar/events.ts';
 import { canWriteCalendar } from '../calendar/calendars.ts';
 import type { CalendarAccount } from '../calendar/calendars.ts';
@@ -17,8 +17,43 @@ import { saveRecord } from './recordEditor.ts';
 import type { EditableFile, RelationshipDraft } from './recordEditor.ts';
 
 import { transferableRecord, transferListDestinations } from 'caldav-core/transfers';
+import { isStrongEtag } from 'caldav-core/etag';
 
 export { calendarFieldLoss, eventDraftForRecord, listDraftForEvent, transferableRecord, transferListDestinations } from 'caldav-core/transfers';
+
+export function canMoveEventToList(event: CalendarOccurrence) {
+  const { source } = event;
+  if (!event.writable || !isStrongEtag(source.etag) || source.pending || source.conflicted || source.transferring ||
+      (event.recurring && !event.recurrence)) return false;
+  return parseCalendar(source.data).getAllSubcomponents('vevent').every((entry) => !entry.hasProperty('organizer'));
+}
+
+const descriptionFields = new Set([
+  'uid', 'summary', 'description', 'location', 'url', 'dtstart', 'dtend', 'duration', 'dtstamp', 'created', 'last-modified', 'sequence',
+  'rrule', 'rdate', 'exrule', 'exdate', 'recurrence-id', 'x-plaindo-android-provider-reminder',
+]);
+const calendarPropertyLabels: Record<string, string> = {
+  attach: 'Attachments', attendee: 'Guests', organizer: 'Organizer', class: 'Visibility', transp: 'Availability',
+  categories: 'Categories', status: 'Event status', priority: 'Calendar priority', color: 'Event color',
+};
+
+export function eventListFieldLoss(event: CalendarOccurrence, copy = false) {
+  const root = parseCalendar(event.source.data);
+  const entries = root.getAllSubcomponents('vevent');
+  const master = entries.find((entry) => !entry.hasProperty('recurrence-id'));
+  const occurrence = event.recurrence && entries.find((entry) => entry.getFirstPropertyValue('recurrence-id')?.toString() ===
+    event.recurrence?.toString());
+  const entry = occurrence || master;
+  const fields = new Set<string>();
+  if (entry?.getAllSubcomponents('valarm').length || event.draft.alarm) fields.add('Reminders');
+  if (hasAndroidProviderReminders(event.source.data)) fields.add('Reminders managed by the calendar app, such as email');
+  for (const property of entry?.getAllProperties() ?? []) {
+    if (!descriptionFields.has(property.name)) fields.add(calendarPropertyLabels[property.name] ?? `Calendar field · ${property.name.toUpperCase()}`);
+  }
+  if (event.source.restrictTransfer) fields.add('Calendar settings stored by the provider');
+  if (event.recurring) fields.add(copy ? 'Calendar repetition and other occurrences' : 'Calendar repetition for this occurrence');
+  return [...fields];
+}
 
 function writable(account: CalendarAccount, calendar: string) {
   if (!account.calendars.some((entry) => entry.url === calendar && entry.visible && canWriteCalendar(entry))) {
@@ -46,12 +81,16 @@ export function beginMoveToCalendar(journal: JournalDocument, account: CalendarA
 }
 
 export function beginMoveToList(journal: JournalDocument, account: CalendarAccount, source: CalendarOccurrence, id: string,
-  destination: EditableFile, raw: string, links: RelationshipDraft, newProjects?: readonly string[],
+  destination: EditableFile, raw: string, links: RelationshipDraft, newProjects?: readonly string[], confirmedFieldLoss = false,
 ) {
   if (!journal.webdav) throw new Error('Open the WebDAV collection first.');
   writable(account, source.source.calendar);
   const { etag, calendar, url, data } = source.source;
-  if (!etag || !isTransferableCalendarEvent(source)) throw new Error('Only synced, standalone calendar events can be moved to a list.');
+  if (!etag || !canMoveEventToList(source)) throw new Error('Choose a synced standalone event or one occurrence of an editable series.');
+  if (!confirmedFieldLoss && eventListFieldLoss(source).length) throw new Error('Confirm each calendar field that will be left behind.');
+  const updatedSeries = source.recurring ? editCalendarEvent(source, 'instance', null) : null;
+  if (source.recurring && !updatedSeries) throw new Error('The original series could not be preserved.');
+  if (updatedSeries && account.provider === 'android') androidEventFields(updatedSeries);
   if (!transferListDestinations.includes(destination)) throw new Error('Choose a destination list for the event.');
   const transfers = journal.calendarTransfers ?? [];
   if (transfers.some((item) => item.event.url === url && sameTransferAccount(account, item.account))) {
@@ -65,7 +104,10 @@ export function beginMoveToList(journal: JournalDocument, account: CalendarAccou
   if (!saved) throw new Error('The destination record could not be identified.');
   const next = journalChange(journal, { ...journal.snapshot, collection, undo: null }, 'edit');
   const transfer: CalendarTransfer = {
-    id, direction: 'to-list', addition: next.revision, sourceTag: etag,
+    id, direction: 'to-list', addition: next.revision,
+    // Older clients must never interpret an occurrence move as permission to delete the whole series.
+    sourceTag: updatedSeries ? '' : etag,
+    ...(updatedSeries ? { occurrence: { etag, data: updatedSeries } } : {}),
     account: { endpoint: account.endpoint, username: account.username }, title: saved.record?.description ?? source.title,
     record: { file: destination, raw: saved.raw }, event: { calendar, url, data },
   };

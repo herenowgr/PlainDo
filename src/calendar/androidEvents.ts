@@ -14,6 +14,15 @@ export type AndroidEvent = Record<Column, string | null> & {
   reminders: { minutes: number; method: number }[];
 };
 
+const providerReminderProperty = 'x-plaindo-android-provider-reminder';
+export function isAndroidDisplayReminder({ minutes, method }: AndroidEvent['reminders'][number]) {
+  return minutes >= 0 && (method === 0 || method === 1);
+}
+
+export function hasAndroidProviderReminders(data: string) {
+  return parseCalendar(data).getAllSubcomponents('vevent').some((event) => event.hasProperty(providerReminderProperty));
+}
+
 function writeTime(root: Component, event: Component, name: string, millis: number, allDay: boolean, zone: string, wallClock: boolean) {
   const instant = new Date(millis);
   if (!Number.isFinite(instant.getTime())) throw new Error('Invalid Android event date.');
@@ -77,11 +86,15 @@ export function androidEventData(master: AndroidEvent, exceptions: AndroidEvent[
       master.allDay === '1', master.eventTimezone || 'UTC', true);
     // An in-place update preserves the master's extended properties. Editing a
     // series can replace or remove exception rows, so those still need protection.
+    const providerReminders = row.reminders.filter((reminder) => !isAndroidDisplayReminder(reminder));
     if (row.invitation === '1' || (row !== master && row.hasExtendedProperties === '1') ||
-        row.reminders.some(({ minutes, method }) => minutes < 0 || (method !== 0 && method !== 1))) {
+        (providerReminders.length && (master.rrule || master.rdate || exceptions.length))) {
       root.updatePropertyWithValue('x-plaindo-android-readonly', 'yes');
     }
-    for (const reminder of row.reminders.filter(({ minutes, method }) => minutes >= 0 && (method === 0 || method === 1))) {
+    for (const { minutes, method } of providerReminders) {
+      item.addPropertyWithValue(providerReminderProperty, `${minutes}:${method}`);
+    }
+    for (const reminder of row.reminders.filter(isAndroidDisplayReminder)) {
       const alarm = new ICAL.Component('valarm');
       alarm.addPropertyWithValue('action', 'DISPLAY');
       alarm.addPropertyWithValue('description', row.title ?? 'Calendar event');
@@ -134,6 +147,9 @@ export function androidEventFields(data: string) {
     throw new Error('Android Calendar cannot edit this event format or invitation.');
   }
   const fields = androidComponentFields(root, master);
+  if (fields.providerReminders.length && (fields.repeat || fields.recurrenceDates || events.length > 1)) {
+    throw new Error('Use your calendar app to repeat an event with provider-managed reminders.');
+  }
   const exceptions = events.filter((event) => event !== master).map((event) => {
     const anchor = timeFrom(root, event, 'recurrence-id');
     if (!anchor) throw new Error('Choose a valid occurrence of this Android event.');
@@ -184,6 +200,7 @@ function androidComponentFields(root: Component, event: Component) {
     notes: description || null, allDay: start.isDate,
     start: startMillis, end: endMillis, zone: zone(start, 'dtstart'),
     endZone: zone(end, event.hasProperty('dtend') ? 'dtend' : 'dtstart'), reminders,
+    providerReminders: event.getAllProperties(providerReminderProperty).map((property) => String(property.getFirstValue())).sort(),
     repeat, recurrenceDates, exclusionRule: value('exrule') || null, exclusionDates: providerDates(root, event, 'exdate'),
     duration: repeat || recurrenceDates ? (start.isDate ? `P${(endMillis - startMillis) / 86_400_000}D`
       : `PT${(endMillis - startMillis) / 1000}S`) : null,

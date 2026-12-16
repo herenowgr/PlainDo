@@ -12,7 +12,7 @@ import { version as appVersion } from '../../../package.json';
 import { captureInInbox } from '../../application/inboxFlow.ts';
 import { dueReminderCounts } from '../../application/reminders.ts';
 import { prepareSharedRecord } from '../../application/sharedCapture.ts';
-import { beginMoveToCalendar, beginMoveToList, calendarFieldLoss, eventDraftForRecord, listDraftForEvent, transferableRecord, transferListDestinations } from '../../application/calendarTransfers.ts';
+import { beginMoveToCalendar, beginMoveToList, calendarFieldLoss, eventDraftForRecord, eventListFieldLoss, listDraftForEvent, transferableRecord, transferListDestinations } from '../../application/calendarTransfers.ts';
 import { canWriteCalendar } from '../../calendar/calendars.ts';
 import { isAndroidCalendarAddress } from '../../calendar/androidEvents.ts';
 import type { CalendarOccurrence, EventDraft } from '../../calendar/events.ts';
@@ -140,10 +140,10 @@ type Page =
   | { kind: 'help'; from: ListPage }
   | { kind: 'chooseMove'; from: ListPage; item: LocatedRecord; fromProject?: string; draft?: string }
   | { kind: 'moveToCalendar'; from: ListPage; item: LocatedRecord; fromProject?: string; draft?: string; date?: string; time?: string }
-  | { kind: 'chooseCalendarList'; event: CalendarOccurrence; returnTo?: QueryPage }
+  | { kind: 'chooseCalendarList'; event: CalendarOccurrence; copy: boolean; returnTo?: QueryPage | CalendarPage }
   | { kind: 'editor'; from: ListPage; item?: LocatedRecord; destination: EditableFile; draft?: string;
       fromProject?: string; initialProject?: string; initialContext?: string; openDetails?: boolean; chooseDestination?: boolean; focusField?: string; parent?: LocatedRecord; returnTo?: QueryPage | ReviewPage | CalendarPage | ListScreen;
-      calendarTransfer?: { event: CalendarOccurrence; id: string };
+      calendarTransfer?: { event: CalendarOccurrence; id: string; copy: boolean };
       shared?: { draft: SharedDraft; raw: string; uploads: AttachmentUpload[] } };
 type ReviewPage = Extract<Page, { kind: 'checklist' }> & { session: ReviewSession };
 type ReviewChoice = { before: ReviewSessionState; occurrence: ReviewOccurrence; back: Page; trigger: HTMLElement | null };
@@ -944,14 +944,14 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     }
   }
 
-  function applyEditor(editor: Extract<Page, { kind: 'editor' }>, raw: string, removeIncompatible: boolean, links: RelationshipDraft, staged: AttachmentUpload[], newProjects: readonly string[]) {
+  function applyEditor(editor: Extract<Page, { kind: 'editor' }>, raw: string, removeIncompatible: boolean, links: RelationshipDraft, staged: AttachmentUpload[], newProjects: readonly string[], confirmedCalendarFields = false) {
     const { destination, item, from } = editor;
-    if (editor.calendarTransfer) {
+    if (editor.calendarTransfer && !editor.calendarTransfer.copy) {
       const { event, id } = editor.calendarTransfer;
       const account = calendarState?.sourceFor(event.source.calendar)?.account;
       if (!account) throw new Error('Reconnect the calendar account before moving the event.');
       if (staged.length) throw new Error('Save the move before attaching new files to the record.');
-      void saveTransfer((current) => beginMoveToList(current, account, event, id, destination, raw, links, newProjects))
+      void saveTransfer((current) => beginMoveToList(current, account, event, id, destination, raw, links, newProjects, confirmedCalendarFields))
         .then(() => navigate(windowsDesktop ? editor.returnTo ?? list(destination) : list(destination)))
         .catch((failure) => setError(failure instanceof Error ? failure.message : 'The transfer could not be saved.'));
       return;
@@ -1267,7 +1267,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
 
   function openCalendarTransfer(movePage: Extract<Page, { kind: 'chooseMove' }>, trigger: HTMLButtonElement | null) {
     try {
-      transferableRecord(state.collection, movePage.item, windowsDesktop);
+      transferableRecord(state.collection, movePage.item, true);
       if (canMoveToCalendar) navigate({ ...movePage, kind: 'moveToCalendar' });
       else if (trigger) setMoveConnect(trigger);
     } catch (failure) { if (failure instanceof Error) setError(failure.message); }
@@ -1411,6 +1411,9 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           seedRaw={page.shared?.raw}
           initialUploads={page.shared?.uploads}
           calendarTransfer={!!page.calendarTransfer}
+          calendarCopy={page.calendarTransfer?.copy}
+          calendarOccurrence={page.calendarTransfer?.event.recurring}
+          calendarFieldLoss={page.calendarTransfer && eventListFieldLoss(page.calendarTransfer.event, page.calendarTransfer.copy)}
           today={today}
           records={records}
           savedContexts={savedContexts}
@@ -1436,7 +1439,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           canGoBack={() => !saving.current}
           onCancel={(description) => backFromEditor(page, description)}
           onError={setError}
-          onSave={(raw, remove, links, staged, newProjects) => applyEditor(page, raw, remove, links, staged, newProjects)}
+          onSave={(raw, remove, links, staged, newProjects, confirmedCalendarFields) =>
+            applyEditor(page, raw, remove, links, staged, newProjects, confirmedCalendarFields)}
         />
   );
 
@@ -1677,13 +1681,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
               </li>
             ))}
             {page.item.file !== 'projects.txt' && journal.webdav && calendarState &&
-              <li><button className="list-link" type="button" onClick={(event) => {
-                try {
-                  transferableRecord(state.collection, page.item);
-                  if (canMoveToCalendar) navigate({ ...page, kind: 'moveToCalendar' });
-                  else setMoveConnect(event.currentTarget);
-                } catch (failure) { if (failure instanceof Error) setError(failure.message); }
-              }}><span>Calendar{!canMoveToCalendar && <small className="calendar-source-label">Connect one to move</small>}</span>
+              <li><button className="list-link" type="button" onClick={(event) => openCalendarTransfer(page, event.currentTarget)}>
+                <span>Calendar{!canMoveToCalendar && <small className="calendar-source-label">Connect one to move</small>}</span>
                 <ChevronRight aria-hidden size={18} /></button></li>}
           </ul>
           {moveConnect && <CalendarConnection needsWritable trigger={moveConnect} onClose={() => setMoveConnect(undefined)}
@@ -1707,26 +1706,27 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       </DesktopMove>}
       {page.kind === 'moveToCalendar' && calendarState?.account && (() => {
         const cancel = () => navigate(windowsDesktop ? browse(page.from, page.fromProject) : { ...page, kind: 'chooseMove' });
+        const fields = calendarFieldLoss(page.item);
         const eventEditor = <EventEditor account={calendarState.account} date={page.date ?? today}
           initialDraft={calendarMoveDraft(page)}
-          onCancel={cancel} fieldLoss={windowsDesktop ? calendarFieldLoss(page.item) : undefined}
+          onCancel={cancel} fieldLoss={windowsDesktop || fields.length ? fields : undefined} mobileTransfer={!windowsDesktop}
           onSave={() => navigate(list('Home'))} saveEvent={calendarState.sync.save}
           transfer={async (id, draft: EventDraft) => {
             const account = calendarState.sourceFor(draft.calendar)?.account;
             if (!account) throw new Error('Reconnect the calendar account before moving the record.');
-            await saveTransfer((current) => beginMoveToCalendar(current, account, page.item, id, draft, windowsDesktop || undefined));
+            await saveTransfer((current) => beginMoveToCalendar(current, account, page.item, id, draft, true));
           }}
         />;
         return windowsDesktop ? <DesktopCalendarMove close={cancel}>{eventEditor}</DesktopCalendarMove> : eventEditor;
       })()}
       {page.kind === 'chooseCalendarList' && <section>
         <button type="button" className="text-button" onClick={() => navigate(page.returnTo ?? list('Home'))}><ArrowLeft aria-hidden size={18} /> Cancel</button>
-        <h1>Move to list</h1>
+        <h1>{page.copy ? 'Copy to list' : 'Move to list'}</h1>
         <ul className="records destination-list">
           {transferListDestinations.map((destination) => <li key={destination}>
             <button type="button" className="list-link" onClick={() => navigate({
               kind: 'editor', from: 'Home', destination, draft: listDraftForEvent(page.event),
-              returnTo: page.returnTo, calendarTransfer: { event: page.event, id: crypto.randomUUID() },
+              returnTo: page.returnTo, calendarTransfer: { event: page.event, id: crypto.randomUUID(), copy: page.copy },
             })}>{listNames[destination]} <ChevronRight aria-hidden size={18} /></button>
           </li>)}
         </ul>
@@ -2000,7 +2000,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           </button>}
           {page.kind === 'editor' && !desktopEditor && error && <p className="error editor-save-error" role="alert">{error}</p>}
           {page.kind === 'editor' && !desktopEditor && <button type="submit" form="record-editor" className="primary capture-button editor-save">
-            {page.calendarTransfer ? 'Confirm move to list' : page.item && page.item.file !== page.destination ? 'Move' : 'Save'}
+            {page.calendarTransfer ? page.calendarTransfer.copy ? 'Copy to list' : 'Confirm move to list' : page.item && page.item.file !== page.destination ? 'Move' : 'Save'}
           </button>}
           {page.kind === 'capture' && <button type="submit" form="capture-form" className="primary capture-button editor-save">
             {(captureDestination ?? captureStart(page.from)) === 'inbox.txt' ? 'Save to Inbox' : 'Continue'}
@@ -2015,11 +2015,11 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   return (
     <CalendarTransferContext.Provider value={journal.webdav ? {
       transfers,
-      moveToList: (event) => {
+      moveToList: (event, copy) => {
         const searchOrigin = page.kind === 'search' ? page : undefined;
         if (windowsDesktop) navigate({ kind: 'editor', from: 'Home', destination: 'inbox.txt', draft: listDraftForEvent(event),
-          returnTo: shownCalendar ?? searchOrigin, calendarTransfer: { event, id: crypto.randomUUID() } });
-        else navigate({ kind: 'chooseCalendarList', event, returnTo: searchOrigin });
+          returnTo: shownCalendar ?? searchOrigin, calendarTransfer: { event, id: crypto.randomUUID(), copy } });
+        else navigate({ kind: 'chooseCalendarList', event, copy, returnTo: shownCalendar ?? searchOrigin });
       },
     } : null}>
     {reminders && <CalendarNotifications today={today} onError={setCalendarReminderError} />}
@@ -2089,7 +2089,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         <footer className="desktop-editor-actions">
           {error && <p className="error editor-save-error" role="alert">{error}</p>}
           <button type="submit" form="record-editor" className="primary">
-            {page.calendarTransfer ? 'Confirm move to list' : page.item && page.item.file !== page.destination ? 'Move' : 'Save'}
+            {page.calendarTransfer ? page.calendarTransfer.copy ? 'Copy to list' : 'Confirm move to list' : page.item && page.item.file !== page.destination ? 'Move' : 'Save'}
           </button>
         </footer>
       </>}>

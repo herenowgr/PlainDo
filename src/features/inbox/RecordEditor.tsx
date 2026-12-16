@@ -46,7 +46,7 @@ const fieldLabels: Record<Field, string> = {
 const mainFields = new Set<Field>(['projects', 'contexts', 'priority', 'due', 'who', 'h']);
 
 export function RecordEditor({
-  formId, destination, item, draft, seedRaw, initialUploads, today, records, savedContexts, initialProject, initialContext, openDetails, changeDestination, destinationOptions, focusField, desktopMoveItem, desktopCalendarWritable, parent, subtasks, calendarTransfer = false, canGoBack, onCancel, onError, onSave,
+  formId, destination, item, draft, seedRaw, initialUploads, today, records, savedContexts, initialProject, initialContext, openDetails, changeDestination, destinationOptions, focusField, desktopMoveItem, desktopCalendarWritable, parent, subtasks, calendarTransfer = false, calendarCopy = false, calendarOccurrence = false, calendarFieldLoss = [], canGoBack, onCancel, onError, onSave,
 }: {
   formId: string;
   destination: EditableFile;
@@ -68,10 +68,13 @@ export function RecordEditor({
   parent?: LocatedRecord;
   subtasks?: LocatedRecord[];
   calendarTransfer?: boolean;
+  calendarCopy?: boolean;
+  calendarOccurrence?: boolean;
+  calendarFieldLoss?: readonly string[];
   canGoBack?: () => boolean;
   onCancel: (description?: string) => void;
   onError: (message: string) => void;
-  onSave: (raw: string, removeIncompatible: boolean, links: RelationshipDraft, staged: AttachmentUpload[], newProjects: readonly string[]) => void;
+  onSave: (raw: string, removeIncompatible: boolean, links: RelationshipDraft, staged: AttachmentUpload[], newProjects: readonly string[], confirmedCalendarFields: boolean) => void;
 }) {
   const original = item?.raw ?? seedRaw ?? '';
   const initialRecord = item?.record ?? (seedRaw ? parseRecord(seedRaw) : null);
@@ -122,6 +125,11 @@ export function RecordEditor({
   const projects = new Set(records.filter(({ file, record }) => file === 'projects.txt' && record.status === 'open' && record.projects[0])
     .map(({ record }) => record.projects[0]));
   const heading = useRef<HTMLHeadingElement>(null);
+  const calendarLossHeading = useRef<HTMLHeadingElement>(null);
+  const hasCalendarFieldLoss = calendarFieldLoss.length > 0;
+  useEffect(() => {
+    if (hasCalendarFieldLoss) calendarLossHeading.current?.focus();
+  }, [hasCalendarFieldLoss]);
   useEffect(() => {
     if (focusField) {
       const target = document.getElementById(`${formId}-${focusField}`);
@@ -154,7 +162,7 @@ export function RecordEditor({
     return draftRecordLine(original, description, active, item ? undefined : today);
   }
 
-  function submit(event: FormEvent) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     try {
       setFieldError(undefined);
@@ -166,7 +174,9 @@ export function RecordEditor({
         }
         if (!projects.has(initialProject)) throw new Error('This project is no longer available.');
       }
-      onSave(next, removeIncompatible, links, staged, Object.values(newProjects));
+      const confirmedCalendarFields = new FormData(event.currentTarget).getAll('calendar-field-loss').length === calendarFieldLoss.length;
+      if (!confirmedCalendarFields) throw new Error('Confirm each calendar field that will be left behind.');
+      onSave(next, removeIncompatible, links, staged, Object.values(newProjects), confirmedCalendarFields);
     } catch (failure) {
       report(failure);
     }
@@ -357,7 +367,7 @@ export function RecordEditor({
       if (details) details.open = true;
     }}>
       {windowsDesktop ? <header className="desktop-record-heading">
-        <h2 tabIndex={-1} ref={heading}>{calendarTransfer ? 'Move to list' : moving ? `Move to ${name}` : item ? item.record.description
+        <h2 tabIndex={-1} ref={heading}>{calendarTransfer ? calendarCopy ? 'Copy to list' : 'Move to list' : moving ? `Move to ${name}` : item ? item.record.description
           : parent ? 'New subtask' : initialProject ? destination === 'waitingfor.txt' ? 'Add waiting item' : 'New Action' : 'New Item'}</h2>
         <button type="button" className="desktop-icon-button" aria-label="Close editor" data-android-back={moving || undefined} onClick={leave}>
           <X aria-hidden size="1.05em" />
@@ -366,18 +376,29 @@ export function RecordEditor({
         <button type="button" className="text-button" data-android-back={moving || undefined} onClick={leave}>
           <ArrowLeft aria-hidden size={18} /> {moving ? 'Back' : 'Cancel'}
         </button>
-        <h1 tabIndex={-1} ref={heading}>{moving || calendarTransfer ? `Move to ${name}` : item
+        <h1 tabIndex={-1} ref={heading}>{moving || calendarTransfer ? `${calendarCopy ? 'Copy' : 'Move'} to ${name}` : item
           ? destination === 'projects.txt' ? 'Edit project' : 'Edit item'
           : parent ? 'New subtask'
             : initialProject ? destination === 'waitingfor.txt' ? 'New waiting item' : 'New action' : `New item in ${name}`}</h1>
       </>}
-      {calendarTransfer && <p>Review the event details in the description before saving the list record.</p>}
+      {hasCalendarFieldLoss && <section className="calendar-field-loss" aria-labelledby={`${formId}-calendar-loss`}>
+        <h3 id={`${formId}-calendar-loss`} tabIndex={-1} ref={calendarLossHeading}>Calendar fields will be left behind</h3>
+        <p>{calendarCopy ? 'The original stays in Calendar. Confirm which fields will be left out of the task.'
+          : calendarOccurrence ? 'After the task is saved, PlainDo removes this occurrence. The rest of the series stays in Calendar.'
+          : 'After the task is saved, PlainDo removes the event from Calendar.'}</p>
+        {calendarFieldLoss.map((field) => <label key={field}>
+          <input type="checkbox" name="calendar-field-loss" required /> Leave out: {field}
+        </label>)}
+      </section>}
+      {calendarTransfer && !hasCalendarFieldLoss && <p>{calendarCopy
+        ? 'The original stays in Calendar. Review the event details in the task description.'
+        : 'Review the event details in the description before saving the list record.'}</p>}
       {raw === undefined ? (
         <>
           <label>Description<input {...fieldProps('description')} value={description} onChange={(event) => {
             if (fieldError?.field === 'description') setFieldError(undefined);
             setDescription(event.currentTarget.value);
-          }} required autoFocus={!item} /></label>
+          }} required autoFocus={!item && !hasCalendarFieldLoss} /></label>
           {fieldMessage('description')}
           {changeDestination && <label>{calendarTransfer ? 'Destination' : 'Save to'}<select value={destination} onChange={(event) => changeDestination(event.currentTarget.value as EditableFile)}>
             {(destinationOptions ?? Object.keys(editableFields) as EditableFile[]).map((file) => <option key={file} value={file}>{file === 'todo.txt' ? 'All Actions' : listNames[file]}</option>)}

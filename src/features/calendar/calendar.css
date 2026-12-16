@@ -172,6 +172,10 @@
 .calendar-editor-fields > .calendar-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
 .calendar-editor-fields .confirmation { min-height: 48px; }
 .calendar-editor-fields .calendar-event-destination { margin: 0; color: var(--muted); font-size: .875rem; }
+.calendar-field-loss { padding: 12px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.calendar-field-loss h3, .calendar-field-loss p { margin: 0 0 8px; }
+.calendar-field-loss label { display: flex; align-items: center; gap: 8px; min-height: 48px; }
+.calendar-field-loss label input { flex: 0 0 auto; }
 .calendar-editor-footer {
   position: sticky;
   inset-block-end: 0;

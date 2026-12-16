@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { androidEventData, androidEventFields } from '../calendar/androidEvents.ts';
+import { androidEventData, androidEventFields, isAndroidDisplayReminder } from '../calendar/androidEvents.ts';
 import type { AndroidEvent } from '../calendar/androidEvents.ts';
 import { mergeDiscoveredCalendars } from '../calendar/calendars.ts';
 import type { CalendarAccount, CalendarSettings } from '../calendar/calendars.ts';
@@ -143,7 +143,7 @@ export async function fetchAndroidEvents(account: CalendarAccount, calendar: str
       resources.push({ url, calendar, etag: related.length
         ? `"${[row.etag, ...related.map(({ etag }) => etag).sort()].map((value) => value.slice(1, -1)).join(':')}"`
         : row.etag, data: androidEventData(row, related),
-        restrictTransfer: row.hasExtendedProperties === '1' || !!row.eventColor ||
+        restrictTransfer: row.hasExtendedProperties === '1' || !!row.eventColor || !row.reminders.every(isAndroidDisplayReminder) ||
           (row.accessLevel !== null && row.accessLevel !== '0') ||
           (row.availability !== null && row.availability !== '0') });
     } catch { incomplete.push(url); }

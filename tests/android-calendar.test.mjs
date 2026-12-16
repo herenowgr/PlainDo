@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { androidEventData, androidEventFields, matchesAndroidWrite } from '../src/calendar/androidEvents.ts';
+import { androidEventData, androidEventFields, hasAndroidProviderReminders, matchesAndroidWrite } from '../src/calendar/androidEvents.ts';
 import { calendarOccurrences, calendarSearchEntries, editCalendarEvent, emptyEventDraft, isTransferableCalendarEvent, newCalendarEvent } from '../src/calendar/events.ts';
 import { cancelQueuedTransferCreate, emptyCalendarCache, queueCalendarEvent, syncCalendarCache } from '../src/sync/caldav/offline.ts';
 import { canMoveCalendarEvent } from '../src/sync/caldav/moves.ts';
@@ -86,6 +86,28 @@ test('Android all-day dates remain exclusive on the provider and inclusive in th
   assert.equal(event.draft.date, '2026-03-30');
   assert.equal(event.draft.endDate, '2026-03-31');
   assert.equal(androidEventFields(data).end, Number(stored.dtend));
+});
+
+test('a standalone Android all-day event with an email reminder can be edited in place', () => {
+  const stored = { ...row, key: 'android-8', allDay: '1', eventTimezone: 'UTC',
+    dtstart: String(Date.parse('2026-12-16')), dtend: String(Date.parse('2026-12-17')),
+    reminders: [{ minutes: 30, method: 1 }, { minutes: 430, method: 2 }] };
+  const data = androidEventData(stored);
+  const [event] = calendarSearchEntries(resource(data));
+  assert.equal(event.writable, true);
+  assert.equal(hasAndroidProviderReminders(data), true);
+  assert.equal(event.draft.allDay, true);
+  assert.equal(isTransferableCalendarEvent(event), false);
+  const edited = editCalendarEvent(event, 'series', { ...event.draft, title: 'Edited title' });
+  assert.deepEqual(androidEventFields(edited).reminders, [30]);
+  assert.deepEqual(androidEventFields(edited).providerReminders, ['430:2']);
+  const updated = { ...stored, title: 'Edited title' };
+  assert.ok(matchesAndroidWrite(androidEventData(updated), edited));
+  assert.equal(matchesAndroidWrite(androidEventData({ ...updated, reminders: stored.reminders.slice(0, 1) }), edited), false);
+  assert.throws(() => androidEventFields(editCalendarEvent(event, 'series', { ...event.draft, repeat: 'FREQ=DAILY' })),
+    /provider-managed reminders/);
+  const series = { ...stored, rrule: 'FREQ=DAILY', dtend: null, duration: 'P1D' };
+  assert.equal(calendarSearchEntries(resource(androidEventData(series)))[0].writable, false);
 });
 
 test('Android recurring events preserve their original wall time and can be edited', () => {

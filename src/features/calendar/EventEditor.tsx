@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-import { isAndroidCalendarAddress } from '../../calendar/androidEvents.ts';
+import { hasAndroidProviderReminders, isAndroidCalendarAddress } from '../../calendar/androidEvents.ts';
 import { ChevronDown } from 'lucide-react';
-import { Fragment, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Select } from '../../design/Select.tsx';
-import { deviceTimeZone, editCalendarEvent, emptyEventDraft, isTransferableCalendarEvent, newCalendarEvent } from '../../calendar/events.ts';
+import { deviceTimeZone, editCalendarEvent, emptyEventDraft, newCalendarEvent } from '../../calendar/events.ts';
+import { canMoveEventToList } from '../../application/calendarTransfers.ts';
 import type { CalendarOccurrence, EventDraft } from '../../calendar/events.ts';
 import { calendarAccountLabel, calendarDisplayColor, canWriteCalendar } from '../../calendar/calendars.ts';
 import type { CalendarAccount, CalendarCollection } from '../../calendar/calendars.ts';
@@ -31,13 +32,14 @@ export function eventEditRestriction(event: CalendarOccurrence, calendar?: Calen
   return 'PlainDo cannot edit this event format.';
 }
 
-export function EventEditor({ account, event, date, onCancel, onSave, saveEvent, backLabel = 'Back to calendar', initialDraft, transfer, versionCheck, fieldLoss }: {
+export function EventEditor({ account, event, date, onCancel, onSave, saveEvent, backLabel = 'Back to calendar', initialDraft, transfer, versionCheck, fieldLoss, mobileTransfer = false }: {
   account: CalendarAccount; event?: CalendarOccurrence; date: string; onCancel: () => void;
   onSave: () => void; saveEvent: CalendarSync['save'];
   backLabel?: string;
   initialDraft?: EventDraft;
   transfer?: (id: string, draft: EventDraft) => Promise<void>;
   fieldLoss?: readonly string[];
+  mobileTransfer?: boolean;
   versionCheck?: { busy: boolean; error?: string; retry: () => void };
 }) {
   const transfers = useCalendarTransfers();
@@ -51,6 +53,11 @@ export function EventEditor({ account, event, date, onCancel, onSave, saveEvent,
   // DS-FORM-02: a problem that belongs to one field is shown under it and the field gets focus.
   const [problemField, setProblemField] = useState<EventField>();
   const formId = useId();
+  const fieldLossHeading = useRef<HTMLHeadingElement>(null);
+  const confirmsMobileFields = mobileTransfer && !!fieldLoss?.length;
+  useEffect(() => {
+    if (confirmsMobileFields) fieldLossHeading.current?.focus();
+  }, [confirmsMobileFields]);
   const fieldId = (field: EventField) => `${formId}-${field}`;
   const fieldProps = (field: EventField) => problemField === field
     ? { id: fieldId(field), 'aria-invalid': true as const, 'aria-describedby': `${fieldId(field)}-error` }
@@ -62,6 +69,7 @@ export function EventEditor({ account, event, date, onCancel, onSave, saveEvent,
   const [confirmDelete, setConfirmDelete] = useState(false);
   const calendarState = useCalendar();
   const draft = drafts[scope];
+  const providerReminders = !!event && isAndroidCalendarAddress(event.source.calendar) && hasAndroidProviderReminders(event.source.data);
   const canMove = !!event && !!calendarState && !draft.repeat && canMoveCalendarEvent(event);
   const writable = account.calendars.filter((calendar) => calendar.visible && canWriteCalendar(calendar) &&
     (!canMove || calendar.url === event.source.calendar || !isAndroidCalendarAddress(calendar.url) || fitsAndroidCalendar(event.source.data)));
@@ -75,6 +83,8 @@ export function EventEditor({ account, event, date, onCancel, onSave, saveEvent,
   const calendar = account.calendars.find(({ url }) => url === (event?.source.calendar ?? drafts.series.calendar));
   const restriction = event && eventEditRestriction(event, calendar);
   const editing = !restriction;
+  const canTransferToList = !!event && !!transfers && !event.source.transferring;
+  const copyToList = !event || !!restriction || !canMoveEventToList(event);
   const moving = !!event && draft.calendar !== event.source.calendar;
 
   function fail(message: string) {
@@ -156,20 +166,28 @@ export function EventEditor({ account, event, date, onCancel, onSave, saveEvent,
       <div className="record-controls calendar-preview-actions">
         {versionCheck && !versionCheck.busy &&
           <button type="button" className="text-button" onClick={versionCheck.retry}>Try again</button>}
+        {canTransferToList && <button type="button" className="text-button"
+          onClick={() => { onCancel(); transfers!.moveToList(event, true); }}>Copy to list</button>}
         <button type="button" className="text-button" data-android-back onClick={onCancel}>{backLabel}</button>
       </div>
     </div>;
   }
 
+  const lossHeadingId = mobileTransfer ? `${formId}-field-loss` : 'desktop-calendar-field-loss';
+  const confirmFields = fieldLoss?.length ? <section
+      className={mobileTransfer ? 'calendar-field-loss' : 'desktop-calendar-field-loss'} aria-labelledby={lossHeadingId}>
+      <h3 id={lossHeadingId} ref={fieldLossHeading} tabIndex={-1}>Task fields will be lost</h3>
+      <p>{mobileTransfer ? 'After Calendar saves the event, PlainDo removes the task from its list. Confirm each field removal.'
+        : 'When you select Move, the event replaces the original task and the fields below are removed from that task.'}</p>
+      {fieldLoss.map((field, index) => <label key={index}><input type="checkbox" required /> Remove from task: {field}</label>)}
+    </section> : null;
+
   return <form className="calendar-event-editor" onSubmit={submit}
     onInvalid={(event) => (event.target as HTMLElement).closest('details')?.setAttribute('open', '')}>
     <h2 id="event-editor-title">{transfer ? 'Move to Calendar' : event ? 'Edit event' : 'New event'}</h2>
-    {fieldLoss?.length ? <section className="desktop-calendar-field-loss" aria-labelledby="desktop-calendar-field-loss">
-      <h3 id="desktop-calendar-field-loss" tabIndex={-1}>Task fields will be lost</h3>
-      <p>When you select Move, the event replaces the original task and the fields below are removed from that task.</p>
-      {fieldLoss.map((field, index) => <label key={index}><input type="checkbox" required /> Remove from task: {field}</label>)}
-    </section> : null}
+    {!mobileTransfer && confirmFields}
     <div className="editor calendar-editor-fields">
+      {mobileTransfer && confirmFields}
       {event?.recurrence && <fieldset className="calendar-selection">
         <legend>Apply changes to</legend>
         {(['instance', 'series'] as const).map((value) => <label key={value} className="calendar-choice">
@@ -205,8 +223,10 @@ export function EventEditor({ account, event, date, onCancel, onSave, saveEvent,
         <summary>More details</summary>
         <div className="editor">
           {!draft.allDay && <ZoneField value={draft.zone} onChange={(zone) => update({ zone })} />}
-          {scope === 'series' && !moving && <RepeatField value={draft.repeat} onChange={(repeat) => update({ repeat })} />}
-          <ReminderFields key={scope} value={draft.alarm} onChange={(alarm) => update({ alarm })} />
+          {providerReminders ? <p>Use your calendar app to change reminders or repeat this event.</p> : <>
+            {scope === 'series' && !moving && <RepeatField value={draft.repeat} onChange={(repeat) => update({ repeat })} />}
+            <ReminderFields key={scope} value={draft.alarm} onChange={(alarm) => update({ alarm })} />
+          </>}
           <label>Location<input value={draft.location} onChange={(e) => update({ location: e.currentTarget.value })} /></label>
           <label>Notes<textarea value={draft.notes} rows={3} onChange={(e) => update({ notes: e.currentTarget.value })} /></label>
           <label>URL<input type="url" value={draft.url} onChange={(e) => update({ url: e.currentTarget.value })} /></label>
@@ -222,8 +242,9 @@ export function EventEditor({ account, event, date, onCancel, onSave, saveEvent,
         </button>
       </div> : <div className="record-controls">
         {event && <button type="button" className="text-button" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete event</button>}
-        {event && transfers && isTransferableCalendarEvent(event) && <button type="button" className="text-button"
-          disabled={busy || draft !== event.series} onClick={() => { onCancel(); transfers.moveToList(event); }}>Move to list</button>}
+        {event && transfers && canTransferToList && <button type="button" className="text-button"
+          disabled={busy || drafts.series !== event.series || drafts.instance !== event.draft}
+          onClick={() => { onCancel(); transfers.moveToList(event, copyToList); }}>{copyToList ? 'Copy to list' : 'Move to list'}</button>}
         <button type="button" className="text-button" data-android-back disabled={busy} onClick={onCancel}>Cancel</button>
         <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : transfer ? fieldLoss ? 'Move' : 'Confirm move to Calendar' : 'Save event'}</button>
       </div>}

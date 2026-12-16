@@ -14,7 +14,7 @@ export type CalendarTransfer = {
   event: TransferEvent;
 } & (
   | { direction: 'to-calendar'; removal?: number; omitTaskFields?: true }
-  | { direction: 'to-list'; addition: number; sourceTag: string }
+  | { direction: 'to-list'; addition: number; sourceTag: string; occurrence?: { etag: string; data: string } }
 );
 
 export function isCalendarTransfer(value: unknown): value is CalendarTransfer {
@@ -26,7 +26,9 @@ export function isCalendarTransfer(value: unknown): value is CalendarTransfer {
     (item.direction === 'to-calendar'
       ? (item.removal === undefined || Number.isSafeInteger(item.removal)) &&
         (item.omitTaskFields === undefined || item.omitTaskFields === true)
-      : item.direction === 'to-list' && Number.isSafeInteger(item.addition) && typeof item.sourceTag === 'string');
+      : item.direction === 'to-list' && Number.isSafeInteger(item.addition) && typeof item.sourceTag === 'string' &&
+        (item.occurrence === undefined || item.sourceTag === '' &&
+          typeof item.occurrence?.etag === 'string' && typeof item.occurrence.data === 'string'));
 }
 
 export function sameTransferAccount(first: TransferAccount, second: TransferAccount) {
