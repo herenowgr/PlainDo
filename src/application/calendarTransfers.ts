@@ -16,10 +16,14 @@ import { applyChanges } from './collectionEdits.ts';
 import { saveRecord } from './recordEditor.ts';
 import type { EditableFile, RelationshipDraft } from './recordEditor.ts';
 
-import { transferableRecord, transferListDestinations } from 'caldav-core/transfers';
+import { listDraftForEvent as describeCalendarEvent, transferableRecord, transferListDestinations } from 'caldav-core/transfers';
 import { isStrongEtag } from 'caldav-core/etag';
 
-export { calendarFieldLoss, eventDraftForRecord, listDraftForEvent, transferableRecord, transferListDestinations } from 'caldav-core/transfers';
+export { calendarFieldLoss, eventDraftForRecord, transferableRecord, transferListDestinations } from 'caldav-core/transfers';
+
+export function listDraftForEvent(event: CalendarOccurrence) {
+  return describeCalendarEvent(event, { includeSchedule: false });
+}
 
 export function canMoveEventToList(event: CalendarOccurrence) {
   const { source } = event;
@@ -44,7 +48,10 @@ export function eventListFieldLoss(event: CalendarOccurrence, copy = false) {
   const occurrence = event.recurrence && entries.find((entry) => entry.getFirstPropertyValue('recurrence-id')?.toString() ===
     event.recurrence?.toString());
   const entry = occurrence || master;
-  const fields = new Set<string>();
+  const { date, lastDate, allDay, time, endTime } = event;
+  const range = date === lastDate ? date : `${date} – ${lastDate}`;
+  const schedule = allDay ? range : `${range}, ${time}–${endTime}`;
+  const fields = new Set([`Calendar schedule · ${schedule}`]);
   if (entry?.getAllSubcomponents('valarm').length || event.draft.alarm) fields.add('Reminders');
   if (hasAndroidProviderReminders(event.source.data)) fields.add('Reminders managed by the calendar app, such as email');
   for (const property of entry?.getAllProperties() ?? []) {

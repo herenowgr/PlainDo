@@ -58,13 +58,13 @@ export function eventDraftForRecord(item: LocatedRecord, date: string, calendar:
   return { ...emptyEventDraft(eventDate, calendar), title: item.record.description, url: metadataValues(item, 'url')[0] ?? '' };
 }
 
-export function listDraftForEvent(event: CalendarOccurrence) {
+export function listDraftForEvent(event: CalendarOccurrence, { includeSchedule = true } = {}) {
   const { location, notes, url } = event.draft;
   const { date: start, endDate, start: from, end: to, zone } = event.draft;
   const range = start === endDate ? start : `${start} through ${endDate}`;
   const date = event.allDay ? range : `${range} ${from.replace(':', 'h')}–${to.replace(':', 'h')} (${zone})`;
   // Keep description text that resembles GTD tags or metadata in the description field.
-  return [event.title, date, location, notes, url].filter(Boolean).join(' · ').trim().split(/\s+/u).map((token) => {
+  return [event.title, includeSchedule ? date : '', location, notes, url].filter(Boolean).join(' · ').trim().split(/\s+/u).map((token) => {
     if (/^[@+]\S/u.test(token)) return `${token[0]} ${token.slice(1).replace(/:/gu, ': ')}`;
     return /:\/\//u.test(token) ? token : token.replace(/:(?=\S)/gu, ': ');
   }).join(' ');

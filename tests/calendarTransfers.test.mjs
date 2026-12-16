@@ -139,8 +139,8 @@ test('calendar removal waits for confirmed WebDAV and recovers after a lost resp
   const event = f.addEvent('event', { title: 'Calendar note:detail', notes: '@room +plan', location: 'Live' });
   const description = listDraftForEvent(event);
   const raw = draftRecordLine('', description, {}, day);
-  assert.match(raw, /09h00/);
-  await f.save((current) => beginMoveToList(current, account, event, 'incoming', 'reference.txt', raw, {}));
+  assert.doesNotMatch(raw, /09h00|2027-03-27 ·/);
+  await f.save((current) => beginMoveToList(current, account, event, 'incoming', 'reference.txt', raw, {}, [], true));
   await f.advance();
   assert.ok(f.remoteEvents.has(event.source.url));
   assert.equal(f.files['reference.txt'].text, '');
@@ -206,7 +206,7 @@ test('a WebDAV conflict resolution cannot remove the source without confirming t
 test('changed calendar sources, different accounts and incompatible conversions preserve originals', async () => {
   const f = await fixture();
   const event = f.addEvent('event');
-  await f.save((current) => beginMoveToList(current, account, event, 'incoming', 'inbox.txt', 'Converted', {}));
+  await f.save((current) => beginMoveToList(current, account, event, 'incoming', 'inbox.txt', 'Converted', {}, [], true));
   const close = async () => syncCalendarTransfers(f.store, () => { throw new Error('Unexpected WebDAV call'); }, undefined, () => {});
   assert.match((await close()).join(' '), /Reconnect/);
   await f.sync();
@@ -223,7 +223,7 @@ test('changed calendar sources, different accounts and incompatible conversions 
 test('moving an event with reminders requires confirmation and saves the task before removing the event', async () => {
   const f = await fixture();
   const event = f.addEvent('alarm', { alarm: '15' });
-  assert.deepEqual(eventListFieldLoss(event), ['Reminders']);
+  assert.deepEqual(eventListFieldLoss(event), [`Calendar schedule · 2027-03-27, ${event.time}–${event.endTime}`, 'Reminders']);
   await assert.rejects(() => f.save((current) => beginMoveToList(current, account, event, 'incoming', 'todo.txt', 'Converted', {})),
     /Confirm each calendar field/);
   await f.save((current) => beginMoveToList(current, account, event, 'incoming', 'todo.txt', 'Converted', {}, [], true));

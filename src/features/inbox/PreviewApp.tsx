@@ -1413,6 +1413,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           calendarTransfer={!!page.calendarTransfer}
           calendarCopy={page.calendarTransfer?.copy}
           calendarOccurrence={page.calendarTransfer?.event.recurring}
+          calendarDueDate={page.calendarTransfer?.event.lastDate}
           calendarFieldLoss={page.calendarTransfer && eventListFieldLoss(page.calendarTransfer.event, page.calendarTransfer.copy)}
           today={today}
           records={records}

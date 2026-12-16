@@ -46,7 +46,7 @@ const fieldLabels: Record<Field, string> = {
 const mainFields = new Set<Field>(['projects', 'contexts', 'priority', 'due', 'who', 'h']);
 
 export function RecordEditor({
-  formId, destination, item, draft, seedRaw, initialUploads, today, records, savedContexts, initialProject, initialContext, openDetails, changeDestination, destinationOptions, focusField, desktopMoveItem, desktopCalendarWritable, parent, subtasks, calendarTransfer = false, calendarCopy = false, calendarOccurrence = false, calendarFieldLoss = [], canGoBack, onCancel, onError, onSave,
+  formId, destination, item, draft, seedRaw, initialUploads, today, records, savedContexts, initialProject, initialContext, openDetails, changeDestination, destinationOptions, focusField, desktopMoveItem, desktopCalendarWritable, parent, subtasks, calendarTransfer = false, calendarCopy = false, calendarOccurrence = false, calendarDueDate, calendarFieldLoss = [], canGoBack, onCancel, onError, onSave,
 }: {
   formId: string;
   destination: EditableFile;
@@ -70,6 +70,7 @@ export function RecordEditor({
   calendarTransfer?: boolean;
   calendarCopy?: boolean;
   calendarOccurrence?: boolean;
+  calendarDueDate?: string;
   calendarFieldLoss?: readonly string[];
   canGoBack?: () => boolean;
   onCancel: (description?: string) => void;
@@ -141,6 +142,7 @@ export function RecordEditor({
 
   function getValue(field: Field) {
     if (field === 'projects' && initialProject) return initialProject;
+    if (field === 'due' && calendarDueDate) return fields.due ?? calendarDueDate;
     if (field === 'contexts') {
       return fields.contexts ?? originalContexts.filter((context) => destination !== 'todo.txt' || !isEnergyContext(context))
         .map((context) => `@${context}`).join(' ');
@@ -386,6 +388,7 @@ export function RecordEditor({
         <p>{calendarCopy ? 'The original stays in Calendar. Confirm which fields will be left out of the task.'
           : calendarOccurrence ? 'After the task is saved, PlainDo removes this occurrence. The rest of the series stays in Calendar.'
           : 'After the task is saved, PlainDo removes the event from Calendar.'}</p>
+        {calendarDueDate && destination === 'todo.txt' && <p>The event’s last day is suggested as the task’s due date. You can change or clear it.</p>}
         {calendarFieldLoss.map((field) => <label key={field}>
           <input type="checkbox" name="calendar-field-loss" required /> Leave out: {field}
         </label>)}
