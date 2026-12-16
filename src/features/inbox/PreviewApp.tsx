@@ -602,13 +602,13 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     finally { saving.current = false; }
   }
 
-  async function saveContext(name: string | null, replacement: string | null) {
+  async function saveContext(name: string | null, replacement: string | null, confirmedCount?: number) {
     if (saving.current) throw new Error('Another change is being saved. Try again.');
     saving.current = true;
     try {
       const current = await store.read();
       if (!current) throw new Error('Could not open the collection.');
-      const proposed = name === null ? addContext(current, replacement ?? '') : changeContext(current, name, replacement);
+      const proposed = name === null ? addContext(current, replacement ?? '') : changeContext(current, name, replacement, confirmedCount);
       if (proposed === current) return;
       const result = await store.compareAndWrite(current.revision, proposed).catch(() => store.compareAndWrite(current.revision, proposed));
       if (result.current) receive(result.current);

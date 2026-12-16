@@ -75,6 +75,7 @@ export function Help({ storage, onBack }: { storage?: StorageProvider; onBack: (
         <p>The chips above the list narrow it to the time and energy you have and the context you are in.
           A time chip shows only actions with an estimate that fits. The line under the chips says how many actions fit,
           and <b>Clear</b> removes the chip choices. Contexts, energy and estimates are set in the action's editor.</p>
+        <p>In <b>Settings → Contexts</b>, <b>Delete context</b> shows how many records use the tag. Confirming removes the tag from those records and keeps the records in their lists.</p>
         <p><b>Subtask</b> adds a step under an action. In the editor, <b>Prerequisites</b> lists the actions or projects
           that must be completed first.</p>
       </Topic>

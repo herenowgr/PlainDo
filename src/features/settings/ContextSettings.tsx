@@ -6,7 +6,7 @@ import { CompactDialog } from '../../design/CompactDialog.tsx';
 
 export function ContextSettings({ entries, onChange, onAdd }: {
   entries: readonly { name: string; count: number }[];
-  onChange: (name: string, replacement: string | null) => Promise<void>;
+  onChange: (name: string, replacement: string | null, confirmedCount?: number) => Promise<void>;
   onAdd: (name: string) => Promise<void>;
 }) {
   const [selected, setSelected] = useState('');
@@ -24,7 +24,8 @@ export function ContextSettings({ entries, onChange, onAdd }: {
     setError('');
     try {
       if (editing === 'add') await onAdd(name);
-      else if (context) await onChange(context.name, editing === 'rename' ? name : null);
+      else if (context) await onChange(context.name, editing === 'rename' ? name : null,
+        editing === 'delete' ? context.count : undefined);
       setSelected(editing === 'delete' ? '' : name.trim().replace(/^@/u, ''));
       setStatus(editing === 'add' ? 'Context added.' : editing === 'rename' ? 'Context renamed.' : 'Context deleted.');
       setEditing(undefined);
@@ -64,8 +65,8 @@ export function ContextSettings({ entries, onChange, onAdd }: {
       </p>
       <div className="record-controls context-settings-actions">
         <button type="button" className="text-button" onClick={() => { setName(context.name); setStatus(''); setEditing('rename'); }}>Rename context</button>
-        {!context.count && <button type="button" className="text-button context-delete"
-          onClick={() => { setStatus(''); setEditing('delete'); }}>Delete context</button>}
+        <button type="button" className="text-button context-delete"
+          onClick={() => { setStatus(''); setEditing('delete'); }}>Delete context</button>
       </div>
     </>}
     {editing && <CompactDialog title={editing === 'add' ? 'New context' : editing === 'rename' ? 'Rename context' : 'Delete context?'} busy={busy} onCancel={closeEditor}>
@@ -73,13 +74,15 @@ export function ContextSettings({ entries, onChange, onAdd }: {
           {editing !== 'delete' && <label>{editing === 'add' ? 'Context name' : 'New context name'}
             <input value={name} required autoFocus autoCapitalize="off" disabled={busy} onChange={(event) => setName(event.currentTarget.value)} />
           </label>}
-          {editing === 'delete' && context && <p>@{context.name}</p>}
+          {editing === 'delete' && context && <p>{context.count
+            ? `Deleting @${context.name} removes it from ${context.count} ${context.count === 1 ? 'record. That record stays in its list.' : 'records. Those records stay in their lists.'}`
+            : `Delete @${context.name} from the context list?`}</p>}
           {error && <p role="alert" className="error">{error}</p>}
           <div className="record-controls">
             <button type="button" className="text-button" data-android-back disabled={busy} autoFocus={editing === 'delete'}
               onClick={closeEditor}>Cancel</button>
             <button type="submit" className={editing === 'delete' ? 'primary danger-button' : 'primary'}
-              disabled={busy || (editing === 'delete' && !!context?.count)}>
+              disabled={busy}>
               {editing === 'add' ? 'Add context' : editing === 'rename' ? 'Save name' : 'Delete context'}
             </button>
           </div>

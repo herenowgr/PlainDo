@@ -205,6 +205,27 @@ test('renames context tags offline, retains the old catalog entry until the list
   assert.equal(synced.snapshot.collection['todo.txt'], renamed.snapshot.collection['todo.txt']);
 });
 
+test('confirmed deletion removes the context from records before the catalog sync', async () => {
+  const { store, server, sync, open } = setup({
+    'todo.txt': 'Call @phone url:https://example.invalid/@phone @Phone\r\nLeave @phone2\n',
+    'done.txt': 'x 2026-12-11 Called @phone\r',
+  });
+  server.write('contexts.txt', '@phone\n@Phone\n');
+  await open();
+  await syncContexts(store, server.transport);
+  const before = await store.read();
+  assert.throws(() => changeContext(before, 'phone', null, 1), /current number/);
+  const deleted = changeContext(before, 'phone', null, 2);
+  await store.compareAndWrite(before.revision, deleted);
+  await syncContexts(store, server.transport);
+  assert.match(server.files['contexts.txt'].text, /^@phone$/mu);
+  await sync();
+  await syncContexts(store, server.transport);
+  assert.equal(server.files['todo.txt'].text, 'Call  url:https://example.invalid/@phone @Phone\r\nLeave @phone2\n');
+  assert.equal(server.files['done.txt'].text, 'x 2026-12-11 Called \r');
+  assert.doesNotMatch(server.files['contexts.txt'].text, /^@phone$/mu);
+});
+
 test('a context that gains a server-side use before deletion stays in the catalog', async () => {
   const { store, server, sync, open } = setup();
   const file = 'contexts.txt';
