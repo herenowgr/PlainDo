@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { foldSearchText, searchTerms } from '../core/rules/searchText.ts';
 import type { CalendarCollection } from './calendars.ts';
 import { calendarSearchEntries } from './events.ts';

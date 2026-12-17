@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import ICAL from 'ical.js';
 import { androidReminderMethodProperty, calendarWallTime, deviceTimeZone, parseCalendar, zoneById } from './events.ts';
 

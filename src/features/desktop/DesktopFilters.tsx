@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { useRef, useState } from 'react';
 import { SlidersVertical } from 'lucide-react';
 import { energyLevels, isEnergyContext } from '../../core/rules/energy.ts';

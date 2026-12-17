@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import type { ReactNode } from 'react';
 import type { EditableFile, RelationshipDraft } from '../../application/recordEditor.ts';
 import { Select } from '../../design/Select.tsx';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 // Checks the design guide's links: every relative href must point to an existing file,
 // every #anchor must exist in the guide, and no line-number anchors (#L…) may remain.
 import { existsSync, readFileSync } from 'node:fs'

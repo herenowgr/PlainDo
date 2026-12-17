@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { SaxesParser } from 'saxes';
 import { calendarCollectionKey } from './calendars.ts';
 import type { CalendarAccess, CalendarCollection } from './calendars.ts';

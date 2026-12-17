@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { addChecklistItem, checklistVersion, createNamedChecklist, deleteChecklist } from '../../application/checklists.ts';

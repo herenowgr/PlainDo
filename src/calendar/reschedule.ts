@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { calendarWallTime, deviceTimeZone, offsetDays } from './events.ts';
 import type { CalendarOccurrence } from './events.ts';
 

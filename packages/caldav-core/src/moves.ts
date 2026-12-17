@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { calendarCollectionKey, canWriteCalendar } from './calendars.ts';
 import type { CalendarAccount } from './calendars.ts';
 import { androidReminderMethodProperty, parseCalendar } from './calendarEvents.ts';

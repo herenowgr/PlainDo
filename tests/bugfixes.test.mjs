@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 // Regression tests for the BUG_FIX_BACKLOG findings (BF-xx).
 import assert from 'node:assert/strict';
 import test from 'node:test';

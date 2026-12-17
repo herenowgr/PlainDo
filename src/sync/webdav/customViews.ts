@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { isCustomViews } from '../../core/rules/views.ts';
 import type { CustomView } from '../../core/rules/views.ts';
 import { advanceJournal } from '../../repository/localJournal.ts';

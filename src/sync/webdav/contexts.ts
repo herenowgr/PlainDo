@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { contextNames, readContexts, uniqueContexts, updateContextsText } from '../../core/models/contexts.ts';
 import { collectionFiles } from '../../core/models/document.ts';
 import { advanceJournal } from '../../repository/localJournal.ts';

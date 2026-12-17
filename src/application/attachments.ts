@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { linkablePath } from '../core/models/attachments.ts';
 import type { AttachmentUpload } from '../core/models/attachments.ts';
 import type { Collection, LocatedRecord } from '../core/models/collection.ts';

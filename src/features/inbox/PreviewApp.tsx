@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import {
   Archive, ArrowLeft, Bell, BookOpen, Bookmark, CalendarDays, ChevronRight, Circle, CircleHelp, ClipboardCheck, Compass, Ellipsis, Folder, House, Hourglass,
   Inbox, ListChecks, Pencil, Plus, Search, Settings, Zap,

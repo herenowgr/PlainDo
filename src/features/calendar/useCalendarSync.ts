@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CalendarAccount } from '../../calendar/calendars.ts';
 import { androidEventFields } from '../../calendar/androidEvents.ts';

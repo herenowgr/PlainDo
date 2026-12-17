@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import type { AttachmentUpload } from '../../core/models/attachments.ts';
 import { attachmentPath, legacyUploadPath } from '../../core/models/attachments.ts';
 import { advanceJournal } from '../../repository/localJournal.ts';

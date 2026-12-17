@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { checkItem, memoryChecklistFiles, readChecklist, samplePath } from '../src/application/checklists.ts';

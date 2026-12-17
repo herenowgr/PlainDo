@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { isCalendarDate } from '../models/collection.ts';
 import { weeklyReview, weeklyReviewDate, weeklyReviewRun } from '../models/weeklyReview.ts';
 import type { LocatedRecord } from '../models/collection.ts';

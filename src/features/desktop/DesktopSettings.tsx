@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { useEffect, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { CalendarDays, ChevronRight, CircleHelp, ClipboardCheck, FolderOpen, Settings, Tag } from 'lucide-react';

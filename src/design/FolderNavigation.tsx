@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { ArrowLeft, ArrowUp, ChevronRight, File, Folder } from 'lucide-react';
 import type { Ref } from 'react';
 import './folder-navigation.css';

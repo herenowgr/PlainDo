@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { createPortal } from 'react-dom';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { isCalendarDate, readRecords, energyLevels, dependencyIds, indexIdentities, metadataValues, parseDocument, parseRecord } from 'gtdtxt-core';
 import type { Collection, CollectionFile, LocatedRecord } from 'gtdtxt-core';
 import { emptyEventDraft } from './calendarEvents.ts';

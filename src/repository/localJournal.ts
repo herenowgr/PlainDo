@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { collectionFiles } from '../core/models/document.ts';
 import type { CollectionFile } from '../core/models/document.ts';
 import { isCustomViews } from '../core/rules/views.ts';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { useEffect, useMemo, useState } from 'react';
 import { collectCalendarFeed } from '../../calendar/events.ts';
 import type { CalendarOccurrence } from '../../calendar/events.ts';

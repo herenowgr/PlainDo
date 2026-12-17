@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import type { Collection } from '../../core/models/collection.ts';
 import { operationWaitsForFile } from '../../application/attachments.ts';
 import { collectionFiles, listNames } from '../../core/models/document.ts';

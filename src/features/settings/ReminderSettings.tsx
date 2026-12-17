@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { useEffect, useState } from 'react';
 import { enableReminders, openExactAlarmSettings, openReminderSettings, reminderStatus } from '../../platform/reminders.ts';
 import type { ReminderStatus } from '../../platform/reminders.ts';

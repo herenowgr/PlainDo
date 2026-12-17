@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import type { LocatedRecord } from '../models/collection.ts';
 
 export function recordKey(row: Pick<LocatedRecord, 'file' | 'line'>): string {

@@ -1,2 +1,2 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 export * from '../../../packages/gtdtxt-core/src/rules/recurrence.ts';

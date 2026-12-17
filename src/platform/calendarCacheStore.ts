@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { invoke } from '@tauri-apps/api/core';
 import type { CalendarAccount } from '../calendar/calendars.ts';
 import { emptyCalendarCache, withCurrentCalendarAddresses } from '../sync/caldav/offline.ts';

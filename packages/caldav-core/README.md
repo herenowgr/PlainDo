@@ -1,6 +1,6 @@
 # caldav-core
 
-PlainDo for Android and Windows uses this TypeScript package for CalDAV discovery, reading and versioned writes, iCalendar and recurrence, offline reconciliation, calendar moves and task/event transfer rules. The package is private. Stage it from a pinned PlainDo checkout for a standalone consumer. The [PolyForm Noncommercial License 1.0.0](../../LICENSE) covers the package.
+PlainDo for Android and Windows uses this TypeScript package for CalDAV discovery, reading and versioned writes, iCalendar and recurrence, offline reconciliation, calendar moves and task/event transfer rules. The package is private. Stage it from a pinned PlainDo checkout for a standalone consumer. The [MIT License](../../LICENSE) covers the package.
 
 ## Build and verify
 

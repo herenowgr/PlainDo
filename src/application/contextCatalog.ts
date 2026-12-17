@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { applyChanges, replaceContextTag } from './collectionEdits.ts';
 import { readRecords } from '../core/models/collection.ts';
 import type { LocatedRecord } from '../core/models/collection.ts';

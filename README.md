@@ -7,7 +7,7 @@
 
 <p align="center">
   <strong>Your GTD, made simple. Your lists, in your own plain-text files.</strong><br>
-  A source-available Getting Things Done app for Android.
+  An open-source Getting Things Done app for Android.
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@ Capture what's on your mind, decide what it means, and open **Next Actions** to 
 - **Plain text.** Every list is a text file in the open [GTD.txt](https://github.com/herenowgr/GTD.txt) format, built on todo.txt. Open it in any editor; it stays usable without PlainDo.
 - **Your storage.** A folder on your phone, or a WebDAV server you choose. There is no PlainDo account and no PlainDo server between you and your lists.
 - **Offline.** PlainDo keeps working without a connection and syncs your changes when you're back online.
-- **Source available** under the PolyForm Noncommercial License.
+- **Open source** under the MIT License.
 
 More about PlainDo, GTD and the GTD.txt format at **[plaindo.eu](https://plaindo.eu)**.
 
@@ -217,7 +217,7 @@ The release workflow builds and verifies the reviewed commit. With signing enabl
 
 ## License
 
-This source tree, including the shared `gtdtxt-core` and `caldav-core` packages, is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) (`PolyForm-Noncommercial-1.0.0`). For commercial licensing, contact [hello@plaindo.eu](mailto:hello@plaindo.eu).
+PlainDo is open source under the [MIT License](LICENSE). You can use, study, modify, and share it for personal, educational, or commercial purposes. Include the copyright and license notices when you share copies or substantial portions of the code. The app has no subscription fees or in-app telemetry.
 
 Third-party components retain their own licenses. The bundled Manrope font is distributed under the [SIL Open Font License 1.1](brand/fonts/manrope-OFL.txt).
 

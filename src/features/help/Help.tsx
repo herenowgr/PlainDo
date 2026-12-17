@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { ArrowLeft } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { StorageProvider } from '../../application/storageSwitch.ts';

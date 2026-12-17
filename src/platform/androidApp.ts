@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import type { StagedAttachment } from '../core/models/attachments.ts';
 import { invokeStoragePlugin } from './nativeStorage.ts';
 

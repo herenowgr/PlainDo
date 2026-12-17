@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { editCalendarEvent, newCalendarEvent, parseCalendar } from '../calendar/events.ts';
 import { androidEventFields, hasAndroidProviderReminders } from '../calendar/androidEvents.ts';
 import type { CalendarOccurrence, EventDraft } from '../calendar/events.ts';

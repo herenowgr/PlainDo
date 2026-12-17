@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 // GTD.txt rule (2026-12-13): a duplicate or invalid t: keeps an action unavailable; a duplicate or invalid due: only warns.
 import assert from 'node:assert/strict';
 import test from 'node:test';

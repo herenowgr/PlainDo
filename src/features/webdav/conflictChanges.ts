@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 export function summarizeTextChanges(before: string, after: string) {
   const lines = (text: string) => {
     const content = text.replace(/^\uFEFF/u, '').replace(/\r\n|\r/gu, '\n');

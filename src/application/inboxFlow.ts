@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import type { Collection } from '../core/models/collection.ts';
 import { isCalendarDate } from '../core/models/collection.ts';
 import { draftRecordLine, saveRecord } from './recordEditor.ts';

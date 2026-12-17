@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { CalendarDays, ChevronRight, Eye, Layers, Tag } from 'lucide-react';

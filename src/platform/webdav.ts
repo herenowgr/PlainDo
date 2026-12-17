@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import type { TextCondition, TextResponse } from '../application/checklists.ts';
 import type { AttachmentEntry, StagedAttachment } from '../core/models/attachments.ts';
 import type { DavAccount, DavCredentials, DavResponse, DavTransport } from '../sync/webdav/types.ts';

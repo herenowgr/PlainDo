@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { StorageProvider } from '../application/storageSwitch.ts';
 

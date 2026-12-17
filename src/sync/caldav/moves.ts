@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import ICAL from 'ical.js';
 import { parseCalendar } from '../../calendar/events.ts';
 import { isAndroidCalendarAddress, matchesAndroidWrite } from '../../calendar/androidEvents.ts';

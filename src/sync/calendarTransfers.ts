@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { isAndroidCalendarAddress, matchesAndroidWrite } from '../calendar/androidEvents.ts';
 import { removeTransferredRecord } from '../application/calendarTransfers.ts';
 import { calendarCollectionKey, canWriteCalendar } from '../calendar/calendars.ts';

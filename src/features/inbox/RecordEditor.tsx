@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { ArrowLeft, X } from 'lucide-react';
 import { windowsDesktop } from '../../platform/windows.ts';
 import { Fragment, useContext, useEffect, useRef, useState } from 'react';

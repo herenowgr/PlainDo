@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 // Token rules shared by every reader and writer of GTD.txt lines.
 // See APP_SPEC §14 and the GTD.txt "Considerations for apps": a token is
 // metadata only when its key starts with a letter and contains only letters,

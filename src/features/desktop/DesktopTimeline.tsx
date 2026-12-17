@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import type { CSSProperties } from 'react';
 import { calendarDisplayColor } from '../../calendar/calendars.ts';
 import type { CalendarAccount } from '../../calendar/calendars.ts';

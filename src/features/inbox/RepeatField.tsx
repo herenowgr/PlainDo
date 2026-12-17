@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { Select } from '../../design/Select.tsx';
 
 export function RepeatField({ value, onChange }: { value: string; onChange: (value: string) => void }) {

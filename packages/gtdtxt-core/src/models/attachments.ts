@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { collectionFiles, contextsFile } from './document.ts';
 import { encodeMetadataValue } from '../parser/tokens.ts';
 

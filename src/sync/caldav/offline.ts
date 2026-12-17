@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { isAndroidCalendarAddress, matchesAndroidWrite } from '../../calendar/androidEvents.ts';
 import { flushCalendarChanges as flush, syncCalendarCache as sync } from 'caldav-core/offline';
 import type { CalendarWritePolicy } from 'caldav-core/offline';

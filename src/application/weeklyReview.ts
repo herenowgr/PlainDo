@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { readRecords } from '../core/models/collection.ts';
 import type { Collection, LocatedRecord } from '../core/models/collection.ts';
 import { fileLinkForPath } from '../core/models/attachments.ts';

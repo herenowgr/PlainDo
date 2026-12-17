@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { Archive, Bell, Bookmark, CalendarDays, ClipboardCheck, Compass, Folder, Hourglass, House, Inbox, Layers, ListChecks, BookOpen, Tag, Zap } from 'lucide-react';
 import { useState } from 'react';
 import { energyLevels, isEnergyContext } from '../../core/rules/energy.ts';

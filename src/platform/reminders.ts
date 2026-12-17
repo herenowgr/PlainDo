@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { invoke } from '@tauri-apps/api/core';
 
 export type ReminderStatus = { enabled: boolean; calendarEnabled: boolean; allowed: boolean; calendarAllowed: boolean;

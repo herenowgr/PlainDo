@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 use std::sync::atomic::{AtomicIsize, AtomicU8, Ordering};
 use tauri::{Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 use windows::Win32::Foundation::{HWND, RECT};

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 export { collectionFiles, contextsFile } from './models/document.ts';
 export type { CollectionFile, GtdRecord } from './models/document.ts';
 export { emptyCollection, isCalendarDate, localDate, readRecords } from './models/collection.ts';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { parseDocument, parseRecord } from '../../core/parser/parseDocument.ts';
 
 type Hunk = { start: number; end: number; replacement: string[] };

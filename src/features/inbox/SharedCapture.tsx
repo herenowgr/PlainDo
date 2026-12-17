@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { Select } from '../../design/Select.tsx';

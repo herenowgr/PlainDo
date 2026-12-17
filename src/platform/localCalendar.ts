@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { invoke } from '@tauri-apps/api/core';
 import { updateCalendarSettings } from '../calendar/calendars.ts';
 import type { CalendarAccount, CalendarSettings } from '../calendar/calendars.ts';

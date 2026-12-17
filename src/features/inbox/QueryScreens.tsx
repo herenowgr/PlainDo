@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import {
   ArrowDown, ArrowLeft, ArrowUp, BookOpen, Briefcase, CalendarDays, Car, Check, ChevronRight, Clock, Ellipsis, Flag, Heart, Hourglass, House,
   Inbox, Layers, Lightbulb, List, Mail, Phone, Search, ShoppingCart, Star, Target, User, Zap,

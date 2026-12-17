@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 use plaindo_journal::Journal;
 use serde_json::Value;
 use std::sync::Arc;

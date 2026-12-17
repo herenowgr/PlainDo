@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { emptyCollection } from '../core/models/collection.ts';
 import type { Collection } from '../core/models/collection.ts';
 import { collectionFiles } from '../core/models/document.ts';

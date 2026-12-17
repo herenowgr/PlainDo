@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { useId, useRef, useState } from 'react';
 import ICAL from 'ical.js';
 import type { CalendarAccount } from '../../calendar/calendars.ts';

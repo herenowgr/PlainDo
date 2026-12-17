@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { useEffect, useRef } from 'react';
 
 export function useModalDialog(trigger: HTMLElement | null, fallback?: HTMLElement | null) {

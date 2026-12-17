@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { memo, useEffect, useRef, useState } from 'react';
 import type { Collection } from '../../core/models/collection.ts';
 import { resolutionTarget } from '../../sync/webdav/resolution.ts';

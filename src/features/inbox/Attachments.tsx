@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { ListChecks } from 'lucide-react';
 import { FolderEntryButton, FolderLocation } from '../../design/FolderNavigation.tsx';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { metadataToken } from '../parser/tokens.ts';
 
 export const archiveFields = new Set(['pri', 'status', 'from']);

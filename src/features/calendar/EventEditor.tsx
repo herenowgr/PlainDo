@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { hasAndroidProviderReminders, isAndroidCalendarAddress } from '../../calendar/androidEvents.ts';
 import { ChevronDown } from 'lucide-react';
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';

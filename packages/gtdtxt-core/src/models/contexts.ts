@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT
 import { parseDocument } from '../parser/parseDocument.ts';
 import { isEnergyContext } from '../rules/energy.ts';
 
