@@ -203,7 +203,7 @@ src-tauri/         Tauri shell, Rust journal crate, Android project
 tests/             Node test runner suites
 ```
 
-Use Node.js 24 and run these commands from the repository root:
+Use Node.js 26 LTS and run these commands from the repository root:
 
 ```sh
 npm ci
