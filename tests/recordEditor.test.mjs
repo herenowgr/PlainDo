@@ -221,6 +221,19 @@ test('renames project memberships in active files and validates changed relation
   }), /cycle/);
 });
 
+test('preserves neighboring bytes when editing a record shifted by sync, and rejects changed content', () => {
+  const raw = 'Walk the dog id:walk';
+  const source = readRecords({ ...emptyCollection(), 'todo.txt': raw })[0];
+  const destination = 'todo.txt';
+  const shifted = { ...emptyCollection(), [destination]: `\uFEFFKeep  spaces\r\n${raw}\nKeep   last` };
+  const edit = { source, destination, raw: 'Walk in the park id:walk' };
+  assert.equal(saveRecord(shifted, edit)[destination], '\uFEFFKeep  spaces\r\nWalk in the park id:walk\nKeep   last');
+
+  const synchronized = { ...shifted, [destination]: shifted[destination].replace(raw, 'Walk after lunch id:walk') };
+  assert.throws(() => saveRecord(synchronized, edit), /changed on another device/u);
+  assert.equal(synchronized[destination], '\uFEFFKeep  spaces\r\nWalk after lunch id:walk\nKeep   last');
+});
+
 test('requires open child relationships to be resolved before moving their parent out of Actions', () => {
   const base = { ...emptyCollection(), 'todo.txt': 'Parent id:t1\nChild id:t2 parent:t1' };
   const [parent, child] = readRecords(base);

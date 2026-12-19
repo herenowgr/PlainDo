@@ -159,6 +159,7 @@ On first launch PlainDo asks where to keep your lists. You can switch later in *
 - **Web links.** Open saved URLs from Actions, Projects and Reference, or edit them in **More details → URLs**.
 - **External locations.** In an Action, Project or Reference item on Windows, use **Files and checklists → Link a file or folder** to keep a target in its existing location or attach a copy to the collection. Android displays stored external paths.
 - **Windows Help.** Open the full PlainDo guide in your browser or choose **Try Quick Capture** to open the Inbox capture window from Help. Help and Settings show the active Quick Capture shortcut.
+- **Plain-text creation.** For a destination outside Inbox, choose **Continue** in New Item and open **More details → Edit as plain text** before saving.
 
 The calendar is optional and separate from your lists. Android handles synchronization for its calendar accounts. PlainDo handles direct CalDAV connections.
 

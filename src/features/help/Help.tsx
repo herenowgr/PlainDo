@@ -52,7 +52,8 @@ export function Help({ storage, onBack }: { storage?: StorageProvider; onBack: (
           If you don't need it, use <b>More actions</b> (the <span aria-hidden>•••</span> button) and <b>Delete item</b>.</p>
         <p>Tap an item's title to edit it. For actions, <b>Estimate</b> and <b>Energy required</b> are next to <b>Contexts</b>.
           {' '}<b>More details</b> holds the less common fields, and <b>Edit as plain text</b>
-          shows the line as it is written in the file.</p>
+          shows the line as it is written in the file. To write the line before creating an item outside Inbox,
+          choose the destination, tap <b>Continue</b>, then use <b>More details → Edit as plain text</b>.</p>
         <p>After you complete, move or delete an item, <b>Undo</b> stays above New Item for five seconds, or until you leave the screen.
           It stays longer with TalkBack or with Android's "Time to take action" setting, and while you touch or focus it.
           If you repeat the same action while it is visible, such as deleting three items, it says so and one Undo reverses

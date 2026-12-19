@@ -150,6 +150,7 @@ type Page =
   | { kind: 'chooseCalendarList'; event: CalendarOccurrence; copy: boolean; returnTo?: QueryPage | CalendarPage }
   | { kind: 'editor'; from: ListPage; item?: LocatedRecord; destination: EditableFile; draft?: string;
       fromProject?: string; initialProject?: string; initialContext?: string; openDetails?: boolean; startInPlainText?: boolean; chooseDestination?: boolean; focusField?: string; parent?: LocatedRecord; returnTo?: QueryPage | ReviewPage | CalendarPage | ListScreen;
+      desktopTrigger?: HTMLButtonElement;
       calendarTransfer?: { event: CalendarOccurrence; id: string; copy: boolean };
       shared?: { draft: SharedDraft; raw: string; uploads: AttachmentUpload[] } };
 type ReviewPage = Extract<Page, { kind: 'checklist' }> & { session: ReviewSession };
@@ -328,6 +329,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   const undoNotice = noticeUntil && noticeUntil !== expiredNotice && (undoPaused || undoDeadline > Date.now()) ? state.undo : null;
   const [captureDestination, setCaptureDestination] = useState<EditableFile>();
   const listPosition = useRef<{ key: string; top: number; trigger: HTMLElement | null }>(undefined);
+  const editorFocusReturn = useRef<{ trigger?: HTMLButtonElement; key: string }>(undefined);
   const [recordDialog, setRecordDialog] = useState<{
     item: LocatedRecord; from: ListPage; fromProject?: string;
     request: DestructiveRequest | (LifecycleRequest & { kind: 'complete' }); trigger: HTMLElement | null;
@@ -930,6 +932,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     if (item && item.file !== destination) {
       navigate({ kind: 'chooseMove', from, fromProject, item, draft });
     } else {
+      if (windowsDesktop && item) editorFocusReturn.current = { trigger: editor.desktopTrigger, key: recordKey(item) };
       navigate(shared ? { kind: 'share', from, draft: shared.draft } : returnTo ?? browse(from, fromProject));
     }
   }
@@ -1277,6 +1280,18 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     }
   }, [currentList]);
 
+  // The pane can close without changing currentList. Restore the record after route-level focus handling.
+  useLayoutEffect(() => {
+    const origin = editorFocusReturn.current;
+    if (!origin) return;
+    editorFocusReturn.current = undefined;
+    const trigger = origin.trigger?.isConnected ? origin.trigger : shell.current?.querySelector<HTMLButtonElement>(
+      `[data-desktop-record="${CSS.escape(origin.key)}"], [data-query-record="${CSS.escape(origin.key)}"]`,
+    );
+    if (trigger) trigger.focus({ preventScroll: true });
+    else if (document.activeElement === document.body) header.current?.querySelector('h1')?.focus();
+  }, [page]);
+
   function openHomeList(name: ListPage) {
     if (name === 'done.txt') setArchiveLimit(archiveBatchSize);
     homeOrigin.current = { list: name, scrollTop: content.current?.scrollTop ?? 0 };
@@ -1295,7 +1310,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   function edit(item: LocatedRecord, from: ListPage, fromProject?: string, returnTo?: QueryPage) {
     if (inTransfer(item)) { setError(transferLock); return; }
     if (item.file !== 'done.txt') {
-      navigate({ kind: 'editor', from, item, destination: item.file, fromProject, returnTo });
+      const desktopTrigger = windowsDesktop && document.activeElement instanceof HTMLButtonElement ? document.activeElement : undefined;
+      navigate({ kind: 'editor', from, item, destination: item.file, fromProject, returnTo, desktopTrigger });
     }
   }
 

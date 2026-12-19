@@ -132,7 +132,7 @@ export function RecordEditor({
   const name = listNames[destination];
   const destinationFields: readonly Field[] = destination === 'projects.txt'
     ? [...editableFields[destination], 'url'] : editableFields[destination];
-  const candidate = raw === undefined ? item?.record ?? null : parseRecord(raw, destination);
+  const candidate = raw === undefined ? item?.record ?? null : parseRecord(raw, sourceFile);
   const canMergePrerequisites = item && !moving && links.after === undefined &&
     (destination === 'todo.txt' || destination === 'projects.txt') &&
     mergePrerequisiteFields(raw ?? original) !== undefined;
@@ -578,6 +578,7 @@ export function RecordEditor({
         </>
       ) : (
         <>
+          {!item && <p className="quiet-text">Enter one GTD.txt line. Save creates the item. After saving, open the item to edit its line again.</p>}
           <label>GTD.txt line<textarea ref={rawInput} className="raw-line" value={raw} onChange={(event) => {
             setRaw(event.currentTarget.value);
             setRemoveIncompatible(false);
