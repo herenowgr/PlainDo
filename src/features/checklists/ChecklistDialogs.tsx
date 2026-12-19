@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { addChecklistItem, checklistVersion, createNamedChecklist, deleteChecklist } from '../../application/checklists.ts';
-import type { ChecklistFiles, ChecklistText } from '../../application/checklists.ts';
+import type { ChecklistDeletion, ChecklistFiles, ChecklistText } from '../../application/checklists.ts';
 import { availableChecklistPath, checklistFileName, checklistName, checklistPath, isTemplatePath, templateFolder } from '../../core/models/checklists.ts';
 import { useModalDialog } from '../useModalDialog.ts';
 
@@ -20,11 +20,13 @@ export function checklistSavedNameNotice(path: string, expectedPath: string, kin
   return `That name was taken while saving. The ${kind} was saved as ${checklistName(path)}.txt.`;
 }
 
-export function NewChecklistDialog({ files, asTemplate, known, trigger, onCancel, onCreated }: {
+export function NewChecklistDialog({ files, asTemplate, known, trigger, offline = false, draftPath, onCancel, onCreated }: {
   files: ChecklistFiles;
   asTemplate: boolean;
   known: readonly string[];
   trigger: HTMLElement;
+  offline?: boolean;
+  draftPath?: string;
   onCancel: () => void;
   onCreated: (path: string, notice?: string) => void;
 }) {
@@ -49,12 +51,22 @@ export function NewChecklistDialog({ files, asTemplate, known, trigger, onCancel
       field.current?.focus();
       return;
     }
+    if (draftPath && checklistFileName(name) === checklistName(draftPath)) {
+      setNameError('Choose a different name.');
+      field.current?.focus();
+      return;
+    }
     saving.current = true;
     setBusy(true);
     setProblem('');
     try {
-      const saved = await createNamedChecklist(files, name, items, new Set(known), asTemplate);
-      onCreated(saved, checklistSavedNameNotice(saved, path, kind));
+      if (draftPath && files.renameCreation) {
+        await files.renameCreation(draftPath, path);
+        onCreated(path, 'New name saved on this device. Waiting to sync.');
+      } else {
+        const saved = await createNamedChecklist(files, name, items, new Set(known), asTemplate, offline);
+        onCreated(saved, offline ? 'Saved on this device. Waiting to sync.' : checklistSavedNameNotice(saved, path, kind));
+      }
     }
     catch (error) { setProblem(error instanceof Error ? error.message : `The ${kind} could not be created. Try again.`); }
     finally { saving.current = false; setBusy(false); }
@@ -63,7 +75,8 @@ export function NewChecklistDialog({ files, asTemplate, known, trigger, onCancel
   return <dialog ref={dialog} className="compact-dialog checklist-dialog" aria-labelledby="new-checklist-title"
     onCancel={(event) => { event.preventDefault(); event.stopPropagation(); if (!saving.current) onCancel(); }}>
     <form className="editor checklist-dialog-form" noValidate onSubmit={(event) => void submit(event)} aria-busy={busy}>
-      <h2 id="new-checklist-title">{asTemplate ? 'New template' : 'New checklist'}</h2>
+      <h2 id="new-checklist-title">{draftPath ? 'Choose a new name' : asTemplate ? 'New template' : 'New checklist'}</h2>
+      {draftPath && <p className="quiet-text">WebDAV could not confirm this draft at {checklistName(draftPath)}.txt. Choose a new name to save your copy.</p>}
       <div className="checklist-form-fields">
         <label>Name
           <input ref={field} autoFocus required value={name} readOnly={busy}
@@ -73,7 +86,7 @@ export function NewChecklistDialog({ files, asTemplate, known, trigger, onCancel
         </label>
         {nameError && <p className="field-error" id="new-checklist-name-error" role="alert">{nameError}</p>}
         <ChecklistNameHint id="new-checklist-filename" name={name} path={showFilename && !nameError ? path : undefined} kind={kind} />
-        {asTemplate && <>
+        {asTemplate && !draftPath && <>
           <label>Items
             <textarea rows={4} value={items} readOnly={busy} aria-describedby="new-checklist-items-help"
               onChange={(event) => setItems(event.currentTarget.value)} />
@@ -85,7 +98,7 @@ export function NewChecklistDialog({ files, asTemplate, known, trigger, onCancel
         {problem && <p className="error" role="alert">{problem}</p>}
         <div className="record-controls">
           <button type="button" className="text-button" data-android-back disabled={busy} onClick={onCancel}>Cancel</button>
-          <button type="submit" className="primary" disabled={busy}>{busy ? 'Creating…' : `Create ${kind}`}</button>
+          <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : draftPath ? 'Save new name' : `Create ${kind}`}</button>
         </div>
       </footer>
     </form>
@@ -140,11 +153,11 @@ export function DeleteChecklistDialog({ files, path, trigger, fallback, onCancel
   trigger: HTMLElement;
   fallback: HTMLElement | null;
   onCancel: () => void;
-  onDeleted: () => void;
+  onDeleted: (outcome: 'deleted' | 'queued') => void;
 }) {
   const dialog = useModalDialog(trigger, fallback);
   const deleting = useRef(false);
-  const [etag, setEtag] = useState<string | null>();
+  const [version, setVersion] = useState<ChecklistDeletion | null>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const asTemplate = isTemplatePath(path);
@@ -152,20 +165,21 @@ export function DeleteChecklistDialog({ files, path, trigger, fallback, onCancel
 
   useEffect(() => {
     let active = true;
-    void checklistVersion(files, path).then((result) => { if (active) setEtag(result); })
+    void checklistVersion(files, path).then((result) => { if (active) setVersion(result); })
       .catch((error) => { if (active) setProblem(error instanceof Error ? error.message : 'The file could not be read.'); });
     return () => { active = false; };
   }, [files, path]);
 
   async function remove() {
-    if (etag === undefined || deleting.current) return;
+    if (version === undefined || deleting.current) return;
     deleting.current = true;
     setBusy(true);
     setProblem('');
     try {
-      if (etag === null || await deleteChecklist(files, path, etag)) onDeleted();
+      const outcome = version === null ? 'deleted' : await deleteChecklist(files, path, version);
+      if (outcome !== 'changed') onDeleted(outcome);
       else {
-        setEtag(undefined);
+        setVersion(undefined);
         setProblem('This file changed. Close this dialog and reopen Delete to try again.');
       }
     } catch (error) {
@@ -183,13 +197,18 @@ export function DeleteChecklistDialog({ files, path, trigger, fallback, onCancel
         : 'Links from tasks or projects will open a missing checklist.'}
     </p>
     {problem && <p className="error" role="alert">{problem}</p>}
-    {etag === undefined && !problem && <p role="status">Reading file…</p>}
-    {etag === null && <p role="status">This {kind} has already been removed.</p>}
+    {version === undefined && !problem && <p role="status">Reading file…</p>}
+    {version === null && <p role="status">This {kind} has already been removed.</p>}
+    {version?.cached && <p role="status">Deletion will sync after WebDAV reconnects if this version is still current.</p>}
+    {version?.text && <details className="checklist-preview">
+      <summary>Review file contents</summary>
+      <pre>{version.text}</pre>
+    </details>}
     <div className="record-controls">
-      {etag !== null && <button type="button" className="text-button" data-android-back autoFocus disabled={busy} onClick={onCancel}>Cancel</button>}
-      <button type="button" className={etag === null ? 'primary' : 'primary danger-button'}
-        data-android-back={etag === null ? true : undefined} disabled={busy || etag === undefined} onClick={() => void remove()}>
-        {etag === null ? 'Done' : busy ? 'Deleting…' : `Delete ${kind}`}
+      {version !== null && <button type="button" className="text-button" data-android-back autoFocus disabled={busy} onClick={onCancel}>Cancel</button>}
+      <button type="button" className={version === null ? 'primary' : 'primary danger-button'}
+        data-android-back={version === null ? true : undefined} disabled={busy || version === undefined} onClick={() => void remove()}>
+        {version === null ? 'Done' : busy ? 'Saving…' : version?.cached ? 'Queue deletion' : `Delete ${kind}`}
       </button>
     </div>
   </dialog>;

@@ -142,7 +142,11 @@ export function Help({ storage, onBack }: { storage?: StorageProvider; onBack: (
           or make a copy from a template. You can also create the template there. Existing checklist names can contain spaces.</p>
         <p>Use <b>Templates</b> to manage your reusable templates. Blank lines add visual spacing. If a name is taken in the destination
           folder, PlainDo shows the numbered name it will use for the new file.</p>
-        {storage === 'webdav' && <p>Checklists, and files not opened before, need a connection to the server.</p>}
+        {storage === 'webdav' && <>
+          <p>You can browse saved checklists and templates offline. In an ordinary checklist, you can add an item, check or uncheck it, or use <b>Uncheck all</b>. You can also queue deletion of a saved checklist or template. If someone changes that file before you reconnect, review the current version before deleting it.</p>
+          <p>After opening the checklist or template folder once online, you can create a draft there offline. You can also copy a saved template into the checklist folder. <b>Link checklist</b> can link a draft to an item. The link stays on this device until WebDAV confirms the checklist. If the name was taken, use <b>Rename draft</b> to update the draft and its pending links.</p>
+          <p>To open the shared Weekly Review, PlainDo checks the active review on WebDAV. If you start while offline, the request stays on this device. Reconnect and use <b>Retry Weekly Review</b> on Home, or cancel the pending request.</p>
+        </>}
       </Topic>
       <Topic title="Weekly Review">
         <p>Tap <b>Start Weekly Review</b> below <b>Lists</b> on Home. Tap a step to open its list, calendar or editor.

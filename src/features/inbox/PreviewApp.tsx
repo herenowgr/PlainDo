@@ -35,9 +35,10 @@ import { displayMetadataValue } from '../../core/parser/tokens.ts';
 import type { OccurrenceProof } from '../../application/recurringActions.ts';
 import { activateTicklers, holdRestoredTicklers, retainedTicklerHold } from '../../application/ticklers.ts';
 import { memoryChecklistFiles, samplePath } from '../../application/checklists.ts';
+import { withChecklistChecks } from '../../sync/webdav/checklists.ts';
 import { configureWeeklyReview, openWeeklyReviews, reviewSettings, skipWeeklyReview } from '../../application/weeklyReview.ts';
 import type { WeeklyReviewSettings as ReviewSettings } from '../../application/weeklyReview.ts';
-import { acknowledgeScheduledReset, openReviewSession, readReviewSession, weeklyOccurrenceKey, writeReviewSession } from '../../application/weeklyReviewSession.ts';
+import { acknowledgeScheduledReset, openReviewSession, readReviewSession, ReviewOfflineError, weeklyOccurrenceKey, writeReviewSession } from '../../application/weeklyReviewSession.ts';
 import type { ReviewDestination, ReviewOccurrence, ReviewSession, ReviewSessionState } from '../../application/weeklyReviewSession.ts';
 import type { ChecklistFiles } from '../../application/checklists.ts';
 import { ChecklistScreen, ChecklistsContext, ChecklistsScreen } from '../checklists/Checklists.tsx';
@@ -64,7 +65,7 @@ import { androidEntries, removeSharedDraft } from '../../platform/androidApp.ts'
 import type { AndroidShortcut, SharedDraft } from '../../platform/androidApp.ts';
 import type { AttachmentService } from '../../platform/webdav.ts';
 import { advanceJournal, journalChange, openJournal } from '../../repository/localJournal.ts';
-import type { JournalDocument, JournalStore, Operation } from '../../repository/localJournal.ts';
+import type { JournalDocument, JournalStore, Operation, WeeklyReviewRequest } from '../../repository/localJournal.ts';
 import { readPreview } from '../../repository/previewCollection.ts';
 import type { PreviewState } from '../../repository/previewCollection.ts';
 import { horizons, RecordEditor } from './RecordEditor.tsx';
@@ -276,7 +277,14 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
 }) {
   const [journal, setJournal] = useState(initial);
   const [previewChecklists] = useState(() => memoryChecklistFiles());
-  const checklists = checklistFiles ?? (syncPanel ? undefined : previewChecklists);
+  const checklistAccount = storage === 'webdav' ? journal.webdav?.account : undefined;
+  const checklistChecks = journal.checklistChecks;
+  const reviewRequest = journal.weeklyReviewRequest;
+  const checklists = useMemo(() => {
+    if (checklistFiles && checklistAccount) return withChecklistChecks(checklistFiles, store, checklistAccount,
+      checklistChecks ?? [], (next) => setJournal((current) => current.revision > next.revision ? current : next));
+    return checklistFiles ?? (syncPanel ? undefined : previewChecklists);
+  }, [checklistFiles, checklistAccount, checklistChecks, store, previewChecklists, !!syncPanel]);
   const state = journal.snapshot;
   const noticeUntil = state.undo?.noticeUntil;
   const [expiredNotice, setExpiredNotice] = useState<number>();
@@ -662,14 +670,41 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     }
   }
 
+  async function saveReviewRequest(expected: WeeklyReviewRequest | undefined, request: WeeklyReviewRequest | undefined) {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const current = await store.read();
+      if (!current?.webdav || !checklistAccount || current.webdav.account.endpoint !== checklistAccount.endpoint ||
+        current.webdav.account.username !== checklistAccount.username) throw new Error('The saved WebDAV collection changed.');
+      if (current.weeklyReviewRequest?.id !== expected?.id) throw new Error('The pending Weekly Review changed. Try again.');
+      const result = await store.compareAndWrite(current.revision, advanceJournal(current, { weeklyReviewRequest: request }));
+      if (result.current) receive(result.current);
+      if (result.saved) return;
+    }
+    throw new Error('Could not save the pending Weekly Review. Try again.');
+  }
+
+  async function cancelReviewRequest() {
+    if (!reviewRequest || changingReview.current) return;
+    changingReview.current = true;
+    setReviewBusy(true);
+    setError('');
+    try { await saveReviewRequest(reviewRequest, undefined); }
+    catch (failure) { setError(messageForReview(failure)); }
+    finally { changingReview.current = false; setReviewBusy(false); }
+  }
+
+  function messageForReview(failure: unknown) {
+    return failure instanceof Error ? failure.message : 'Could not open Weekly Review.';
+  }
+
   async function launchReview(back: Page, row?: LocatedRecord, choice?: ReviewChoice, fresh = false) {
     if (!checklists || changingReview.current) return;
     changingReview.current = true;
     setReviewBusy(true);
     setError('');
+    const selected = choice?.occurrence ?? (row && weeklyReview(row));
+    const key = selected ? weeklyOccurrenceKey(selected) : !row && !choice ? reviewRequest?.occurrence : undefined;
     try {
-      const selected = choice?.occurrence ?? (row && weeklyReview(row));
-      const key = selected && weeklyOccurrenceKey(selected);
       const today = localDate();
       const latest = key && await store.read();
       const occurrence = latest ? openWeeklyReviews(readRecords(latest.snapshot.collection)).map(weeklyReview)
@@ -684,6 +719,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       }
       const alreadyPrepared = occurrence && !before.session?.finishing ? await acknowledgeScheduledReset(checklists, occurrence) : false;
       const session = await openReviewSession(checklists, before, today, key, fresh, alreadyPrepared);
+      if (reviewRequest) await saveReviewRequest(reviewRequest, undefined);
       const position = reviewPosition.current;
       reviewPosition.current = position?.run === session.run ? { run: session.run, step: position.step } : undefined;
       try {
@@ -700,7 +736,14 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       navigate({ kind: 'checklist', path: samplePath, session, back });
     } catch (failure) {
       setReviewChoice(undefined);
-      setError(failure instanceof Error ? failure.message : 'Could not open Weekly Review.');
+      if (checklistAccount && failure instanceof ReviewOfflineError) {
+        try {
+          if (!reviewRequest || reviewRequest.occurrence !== key) {
+            await saveReviewRequest(reviewRequest, { id: crypto.randomUUID(), occurrence: key });
+          }
+          setError('Weekly Review request saved on this device. Reconnect and use Retry Weekly Review.');
+        } catch (saveFailure) { setError(messageForReview(saveFailure)); }
+      } else setError(messageForReview(failure));
     } finally { changingReview.current = false; setReviewBusy(false); }
   }
 
@@ -1891,8 +1934,11 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           </section>
           {checklists && <div className="weekly-review-entry">
             <button type="button" className="text-button" disabled={reviewBusy} onClick={() => void launchReview(page)}>
-              {reviewActive ? 'Continue Weekly Review' : 'Start Weekly Review'}
+              {reviewRequest ? 'Retry Weekly Review' : reviewActive ? 'Continue Weekly Review' : 'Start Weekly Review'}
             </button>
+            {reviewRequest && <button type="button" className="text-button" disabled={reviewBusy} onClick={() => void cancelReviewRequest()}>
+              Cancel pending review
+            </button>}
           </div>}
         </>
       )}

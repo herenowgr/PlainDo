@@ -21,6 +21,7 @@ import { connectionProblemKind } from '../../sync/connectionStatus.ts';
 import { syncAttachmentUploads } from '../../sync/webdav/attachments.ts';
 import { syncCustomViews, viewsPending } from '../../sync/webdav/customViews.ts';
 import { syncContexts } from '../../sync/webdav/contexts.ts';
+import { syncChecklistChecks } from '../../sync/webdav/checklists.ts';
 import { syncCalendarTransfers, verifyCalendarDestinations } from '../../sync/calendarTransfers.ts';
 import { cacheTransferReceipt, cancelQueuedTransferCreate } from '../../sync/caldav/offline.ts';
 import type { CalendarTransfer } from '../../core/models/calendarTransfer.ts';
@@ -155,7 +156,7 @@ export function WebDavApp({ provider = 'webdav', source, initialJournal, onLeave
   const setupOrigin = useRef<HTMLButtonElement>(null);
   const [workspaceRun, setWorkspaceRun] = useState(0);
   const savedAccount = journal?.webdav?.account;
-  // Linked files and checklists: WebDAV needs a connection to reach them; the device folder is always at hand.
+  // WebDAV file access can serve private cached copies while disconnected.
   const attachments = useMemo(() => savedAccount ? davAttachments(savedAccount, !!account, folder) : undefined, [folder, savedAccount, account]);
 
   useEffect(() => {
@@ -664,6 +665,7 @@ function SyncPanel({ provider, journal, surface, connected, openingConnection, s
   const [viewsProblem, setViewsProblem] = useState('');
   const [contextsProblem, setContextsProblem] = useState('');
   const [filesProblem, setFilesProblem] = useState('');
+  const [checklistProblem, setChecklistProblem] = useState('');
   const [transferProblem, setTransferProblem] = useState('');
   const [confirmSwitch, setConfirmSwitch] = useState(false);
   const [confirmStorage, setConfirmStorage] = useState(false);
@@ -694,10 +696,13 @@ function SyncPanel({ provider, journal, surface, connected, openingConnection, s
   const pendingViews = viewsPending(journal);
   const pendingContexts = (journal.contexts?.pending.length ?? 0) + (journal.contexts?.removed?.length ?? 0);
   const pendingFiles = journal.uploads?.length ?? 0;
+  const pendingChecklists = journal.checklistChecks ?? [];
+  const checklistKey = pendingChecklists.map(({ id }) => id);
   const uploadDestinations = journal.uploads?.filter(({ state }) => state !== 'collision').map(({ id, path }) => [id, path]) ?? [];
   const lastRecordEdit = journal.pending.at(-1)?.revision;
-  const latestEdit = lastRecordEdit !== undefined || pendingViews || pendingContexts || uploadDestinations.length
-    ? JSON.stringify([lastRecordEdit, pendingViews ? journal.views?.items : undefined, journal.contexts?.pending, journal.contexts?.removed, uploadDestinations]) : undefined;
+  const latestEdit = lastRecordEdit !== undefined || pendingViews || pendingContexts || uploadDestinations.length || checklistKey.length
+    ? JSON.stringify([lastRecordEdit, pendingViews ? journal.views?.items : undefined, journal.contexts?.pending,
+      journal.contexts?.removed, uploadDestinations, checklistKey]) : undefined;
   const observedEdit = useRef(latestEdit);
   const calendarSide = (transfer: CalendarTransfer) => {
     const side = calendar?.sourceFor(transfer.event.calendar);
@@ -721,6 +726,13 @@ function SyncPanel({ provider, journal, surface, connected, openingConnection, s
     running.current = true;
     setBusy(true);
     setProblem('');
+    const account = journal.webdav?.account;
+    if (!folder && account && attachments && pendingChecklists.length) {
+      void syncChecklistChecks(store, account, attachments, receive).then(
+        () => setChecklistProblem(''),
+        (failure) => setChecklistProblem(message(failure)),
+      );
+    }
     void (async () => {
       const transport = await transportFor(provider, store);
       try {
@@ -960,11 +972,12 @@ function SyncPanel({ provider, journal, surface, connected, openingConnection, s
       : viewsProblem ? folder ? 'Views not saved to folder' : 'View sync unavailable'
       : contextsProblem ? folder ? 'Contexts not saved to folder' : 'Context sync unavailable'
       : transferProblem ? 'Calendar transfer needs attention'
-      : pending || pendingViews || pendingContexts || pendingFiles || activeTransfers ? folder ? 'Waiting to save' : 'Pending sync'
+      : pendingChecklists.some(({ conflict }) => conflict) ? 'Checklist changes need review'
+      : pending || pendingViews || pendingContexts || pendingFiles || activeTransfers || pendingChecklists.length ? folder ? 'Waiting to save' : 'Pending sync'
       : folder ? 'Up to date' : 'Synced';
   // BF-15: a failing calendar transfer is a sync problem too.
   const homeProblem = reconnect || conflict || problem || initialError || filesProblem || viewsProblem || contextsProblem ||
-    transferProblem || !!notices?.length;
+    transferProblem || (pendingChecklists.length > 0 && checklistProblem) || pendingChecklists.some(({ conflict }) => conflict) || !!notices?.length;
   return (
     <>
     <span ref={marker} data-pull-refresh={canRefresh ? '' : undefined} hidden />
@@ -973,6 +986,8 @@ function SyncPanel({ provider, journal, surface, connected, openingConnection, s
     </div>}
     {(surface === 'home' || surface === 'list' || surface === 'views') && busy && !homeProblem &&
       <progress className="home-sync-progress" aria-label={folder ? 'Refreshing from the folder' : `Syncing ${place}`} />}
+    {surface === 'home' && pendingChecklists.some(({ conflict }) => conflict) &&
+      <p role="status">A checklist changed on the server. Your checklist changes are still pending.</p>}
     {!!activeTransfers && surface && <div className="notice">
       <p role="status">{activeTransfers === 1 ? 'One calendar transfer pending.' : `${activeTransfers} calendar transfers pending.`}</p>
       {transferProblem && <p className="error" role="alert">{transferProblem}</p>}
@@ -1042,6 +1057,7 @@ function SyncPanel({ provider, journal, surface, connected, openingConnection, s
       {pendingFiles > 0 && <p role="status">{folder ? pendingFiles === 1 ? 'One file waiting to save.' : `${pendingFiles} files waiting to save.`
         : pendingFiles === 1 ? 'One file waiting to upload.' : `${pendingFiles} files waiting to upload.`}</p>}
       {filesProblem && <p className="error" role="alert">{filesProblem}</p>}
+      {!!pendingChecklists.length && checklistProblem && <p className="error" role="alert">{checklistProblem}</p>}
       {viewsProblem && <p className="error" role="alert">{viewsProblem}</p>}
       {contextsProblem && <p className="error" role="alert">{contextsProblem}</p>}
       {conflict && <>

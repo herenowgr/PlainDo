@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import type { Collection } from '../../core/models/collection.ts';
-import { operationWaitsForFile } from '../../application/attachments.ts';
+import { operationWaitsForFile, pendingFileDestinations } from '../../application/attachments.ts';
 import { collectionFiles, listNames } from '../../core/models/document.ts';
 import type { CollectionFile } from '../../core/models/document.ts';
 import { parseDocument } from '../../core/parser/parseDocument.ts';
@@ -42,6 +42,8 @@ export function collectionSwitchBlocker(journal: JournalDocument | null): string
   const webdav = journal.webdav;
   if (webdav?.conflict || webdav?.resolution || webdav?.plan || webdav?.parked?.length) return 'Resolve the sync conflict first.';
   if (journal.calendarTransfers?.length) return 'Finish or stop the calendar transfers first.';
+  if (journal.checklistChecks?.length) return 'Sync the checklist changes first.';
+  if (journal.weeklyReviewRequest) return 'Open or cancel the pending Weekly Review first.';
   if (journal.uploads?.length) return 'Wait until the files waiting to upload are saved first.';
   if (journal.contexts?.pending.length || journal.contexts?.removed?.length) return 'Sync the context changes first.';
   if (journal.views && JSON.stringify(journal.views.base) !== JSON.stringify(journal.views.items)) return 'Sync the saved views first.';
@@ -440,9 +442,10 @@ export async function syncCollection(store: JournalStore, transport: DavTranspor
       continue;
     }
 
+    const destinations = pendingFileDestinations(journal);
     const operation = journal.pending.find((candidate) => {
       if (candidate.revision > throughRevision) return false;
-      if (!candidate.files.some(({ file }) => blocked.has(file)) && !operationWaitsForFile(candidate, journal.uploads ?? [])) return true;
+      if (!candidate.files.some(({ file }) => blocked.has(file)) && !operationWaitsForFile(candidate, destinations)) return true;
       for (const { file } of candidate.files) blocked.add(file);
       return false;
     });
@@ -478,7 +481,8 @@ export async function syncCollection(store: JournalStore, transport: DavTranspor
     let preparedToken: string | undefined;
     await commit((current) => {
       const candidate = current.pending.find(({ revision }) => revision === operation.revision);
-      if (current.webdav.plan || JSON.stringify(candidate) !== JSON.stringify(operation)) return current;
+      if (current.webdav.plan || !candidate || JSON.stringify(candidate) !== JSON.stringify(operation) ||
+        operationWaitsForFile(candidate, pendingFileDestinations(current))) return current;
       const next = advanceJournal(current, { webdav: { ...current.webdav, plan: prepared.plan, conflict } });
       preparedToken = next.token;
       return next;

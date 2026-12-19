@@ -87,6 +87,21 @@ test('listing shows checklists and templates and ignores other subfolders and fi
   assert.equal((await checkItem(files, checklist, 0, true)).checklist.text, 'x Pack bags\n');
 });
 
+test('checklist directory reads distinguish a cached listing, an offline cache miss and a confirmed empty folder', async () => {
+  const path = 'checklists/packing.txt';
+  const seen = [];
+  const result = await listChecklists({
+    list: async (folder) => folder === 'checklists'
+      ? { entries: [{ path, directory: false }], cached: true }
+      : { entries: [], unavailable: true },
+  }, (paths, state) => seen.push({ paths, state }));
+  assert.deepEqual(seen, [{ paths: [path], state: 'cached' }]);
+  assert.deepEqual(result, {
+    checklists: [path], templates: [], state: { checklists: 'cached', templates: 'unavailable' },
+  });
+  assert.deepEqual(await listChecklists(memoryChecklistFiles()), { checklists: [], templates: [] });
+});
+
 test('checking writes over the version read, and reapplies after another device changed the file', async () => {
   const files = memoryChecklistFiles({ 'checklists/packing.txt': 'Passport\nCharger\n' });
   const first = await readChecklist(files, 'checklists/packing.txt');
@@ -113,6 +128,32 @@ test('checking writes over the version read, and reapplies after another device 
 
   const cleared = await uncheckEverything(files, lost.checklist);
   assert.equal(cleared.checklist.text, 'Passport\nSocks\n');
+});
+
+test('Uncheck all after a 412 clears only the items seen checked', async () => {
+  const path = 'checklists/packing.txt';
+  const files = memoryChecklistFiles({ [path]: '\uFEFFx Passport\r\n\r\nJacket\r\nx Charger' });
+  const seen = await readChecklist(files, path);
+  const remote = '\uFEFFx New item\r\nx Passport\r\n\r\nx Jacket\r\nx Charger';
+  await files.writeText(path, remote, { etag: seen.etag });
+
+  const cleared = await uncheckEverything(files, seen);
+  assert.equal(cleared.outcome, 'saved');
+  assert.equal((await readChecklist(files, path)).text, '\uFEFFx New item\r\nPassport\r\n\r\nx Jacket\r\nCharger');
+});
+
+test('a cached checklist retains its last confirmed text and cannot supply a write version', async () => {
+  const path = 'checklists/packing.txt';
+  const response = { status: 200, text: packing, etag: '"confirmed"', cached: true };
+  const files = {
+    readText: async () => response,
+    writeText: async () => assert.fail('cached version must not be written'),
+  };
+  const cached = await readChecklist(files, path);
+  assert.deepEqual(cached, { path, text: packing, etag: '"confirmed"', cached: true });
+  await assert.rejects(checkItem(files, cached, 0, false), /Reconnect to WebDAV/u);
+  await assert.rejects(checklistVersion(files, path), /Reconnect to WebDAV/u);
+  assert.equal(await readChecklist({ readText: async () => ({ status: 404 }) }, path), null);
 });
 
 test('a copy of a template has no checks, never replaces a file and leaves the template unchanged', async () => {
@@ -195,15 +236,15 @@ test('deletion protects a changed file and leaves checklist copies and other fil
   const checklist = 'checklists/packing.txt';
   const files = memoryChecklistFiles({ [template]: 'Passport', [checklist]: 'x Passport' });
   const previous = await checklistVersion(files, template);
-  await files.writeText(template, 'Passport\nSocks', { etag: previous });
-  assert.equal(await deleteChecklist(files, template, previous), false);
+  await files.writeText(template, 'Passport\nSocks', { etag: previous.etag });
+  assert.equal(await deleteChecklist(files, template, previous), 'changed');
   assert.equal(files.files.get(template), 'Passport\nSocks');
-  assert.equal(await deleteChecklist(files, template, await checklistVersion(files, template)), true);
+  assert.equal(await deleteChecklist(files, template, await checklistVersion(files, template)), 'deleted');
   assert.equal(await checklistVersion(files, template), null);
   assert.equal(files.files.get(checklist), 'x Passport');
   const version = await checklistVersion(files, checklist);
-  assert.equal(await deleteChecklist(files, checklist, version), true);
-  assert.equal(await deleteChecklist(files, checklist, version), true);
+  assert.equal(await deleteChecklist(files, checklist, version), 'deleted');
+  assert.equal(await deleteChecklist(files, checklist, version), 'deleted');
 });
 
 test('the built-in Weekly Review creates an unchecked copy without saving a template file', async () => {
@@ -238,7 +279,7 @@ test('provisioning Weekly Review keeps a saved template and restores a deleted o
   await files.writeText(sampleTemplatePath, 'My custom review\n', { etag: (await readChecklist(files, sampleTemplatePath)).etag });
   await ensureWeeklyReviewTemplate(files);
   assert.equal(files.files.get(sampleTemplatePath), 'My custom review\n');
-  await deleteChecklist(files, sampleTemplatePath, (await readChecklist(files, sampleTemplatePath)).etag);
+  await deleteChecklist(files, sampleTemplatePath, await checklistVersion(files, sampleTemplatePath));
   await ensureWeeklyReviewTemplate(files);
   assert.equal(files.files.get(sampleTemplatePath), weeklyReviewTemplate);
 });

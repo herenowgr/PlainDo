@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-import type { TextCondition, TextResponse } from '../application/checklists.ts';
-import type { AttachmentEntry, StagedAttachment } from '../core/models/attachments.ts';
+import type { AttachmentListing, TextCondition, TextResponse } from '../application/checklists.ts';
+import type { StagedAttachment } from '../core/models/attachments.ts';
 import type { DavAccount, DavCredentials, DavResponse, DavTransport } from '../sync/webdav/types.ts';
 import { invokeStoragePlugin } from './nativeStorage.ts';
 
@@ -31,7 +31,7 @@ export function davAttachments(account: DavAccount, connected: boolean, local = 
   const request = <T>(action: string, fields: Record<string, unknown> = {}) =>
     native<T>({ ...fields, action, url: account.endpoint, username: account.username, online: local || connected, local });
   return {
-    list: (path: string) => request<{ entries: AttachmentEntry[]; cached: boolean }>('attachment_list', { path }),
+    list: (path: string) => request<AttachmentListing>('attachment_list', { path }),
     pick: () => request<{ file?: StagedAttachment }>('attachment_pick'),
     stageSharedFile: (shareId: string, id: string) => request<{ file: StagedAttachment }>('share_stage', { shareId, id }),
     discard: (id: string) => request<void>('attachment_discard', { id }),

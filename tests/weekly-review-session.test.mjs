@@ -2,21 +2,76 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { checkItem, memoryChecklistFiles, readChecklist, samplePath } from '../src/application/checklists.ts';
-import { acknowledgeScheduledReset, checkReviewItem, openReviewSession, prepareReviewSession, readReviewSession, weeklyOccurrenceKey, weeklyReviewDestination, writeReviewSession } from '../src/application/weeklyReviewSession.ts';
+import { acknowledgeScheduledReset, checkReviewItem, openReviewSession, prepareReviewSession, readReviewSession, ReviewOfflineError, weeklyOccurrenceKey, weeklyReviewDestination, writeReviewSession } from '../src/application/weeklyReviewSession.ts';
 import { checklistItems, weeklyReviewTemplate } from '../src/core/models/checklists.ts';
+import { emptyCollection } from '../src/core/models/collection.ts';
+import { decodeJournal } from '../src/repository/localJournal.ts';
 
 const wednesday = '2026-12-16';
 const friday = '2026-12-18';
 const occurrence = 'abc123:' + friday;
 
-test('the active review accepts both legacy and protocol occurrence IDs', async () => {
+test('an active review and its pending request can resume with legacy or protocol IDs', async () => {
+  const collection = emptyCollection();
+  const remote = Object.fromEntries(Object.entries(collection).map(([file, text]) => [file, { text, etag: '"1"' }]));
   for (const id of ['abc123', 't123456789']) {
     const key = weeklyOccurrenceKey({ id, date: friday });
     const files = memoryChecklistFiles();
     const session = await openReviewSession(files, await readReviewSession(files), friday, key, true);
     assert.equal((await readReviewSession(files)).session.occurrence, key);
     assert.equal(session.occurrence, key);
+    const pending = { id: 'request', occurrence: key };
+    const journal = {
+      format: 1, revision: 0, token: 'journal', snapshot: { collection, undo: null }, pending: [],
+      webdav: { account: { endpoint: 'https://dav.test/gtd/', username: 'test' }, files: remote }, weeklyReviewRequest: pending,
+    };
+    assert.deepEqual(decodeJournal(JSON.parse(JSON.stringify(journal))).weeklyReviewRequest, pending);
   }
+});
+
+test('a shared review requires a fresh session and recovers its own lost conditional start response', async () => {
+  const files = memoryChecklistFiles();
+  const before = await readReviewSession(files);
+  const offline = { status: 503, offline: true };
+  await assert.rejects(readReviewSession({ readText: async () => offline }), ReviewOfflineError);
+  let starts = 0;
+  const session = await openReviewSession({
+    ...files,
+    async writeText(path, text, condition) {
+      assert.deepEqual(condition, { create: true });
+      starts++;
+      await files.writeText(path, text, condition);
+      return offline;
+    },
+  }, before, wednesday);
+  assert.equal(starts, 1);
+  assert.deepEqual((await readReviewSession(files)).session, JSON.parse(JSON.stringify(session)));
+});
+
+test('a checklist created by another client during managed start keeps its checks on reopen', async () => {
+  const files = memoryChecklistFiles();
+  const session = await openReviewSession(files, await readReviewSession(files), wednesday);
+  const custom = 'x My own review step\n';
+  let attempts = 0;
+  const raced = {
+    ...files,
+    async writeText(path, text, condition) {
+      if (path === samplePath) {
+        attempts++;
+        assert.deepEqual(condition, { create: true });
+        await files.writeText(path, custom, condition);
+      }
+      return files.writeText(path, text, condition);
+    },
+  };
+  const first = prepareReviewSession(raced, session);
+  const second = prepareReviewSession({ ...raced }, session);
+  assert.equal(first, second);
+  const opened = await first;
+  assert.equal(opened.checklist.text, custom);
+  assert.match(opened.notice, /latest checks were kept/u);
+  assert.equal((await prepareReviewSession(files, session)).checklist.text, custom);
+  assert.equal(attempts, 1);
 });
 
 test('continuing the scheduled review preserves progress, starting fresh clears it only once', async () => {

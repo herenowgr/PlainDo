@@ -100,6 +100,8 @@ Drag a standalone event in Day, Week or Month to reschedule it. On Android, touc
 
 Reusable checklists, such as packing for a trip, are text files too, in `checklists/`, with templates in `checklists/templates/`.
 
+With WebDAV, checklists you have opened stay available offline. Pending edits and new checklists sync when you reconnect.
+
 <p align="center">
   <img src="assets/readme/checklists.webp" alt="A packing checklist with 3 of 6 checked, and the Weekly Review checklist with its 11 steps" width="460">
 </p>

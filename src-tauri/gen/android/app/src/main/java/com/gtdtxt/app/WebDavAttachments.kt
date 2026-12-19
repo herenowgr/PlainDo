@@ -22,11 +22,14 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.Reader
+import java.io.SequenceInputStream
 import java.security.MessageDigest
 import java.util.UUID
+import javax.net.ssl.SSLException
 
 internal class WebDavAttachments(private val activity: Activity, private val http: OkHttpClient, private val listFiles: Set<String>) {
     data class Connection(val endpoint: HttpUrl, val request: () -> Request.Builder)
+    private val checklistLocks = Array(16) { Any() }
 
     init {
         cleanOpenedCopies()
@@ -69,17 +72,36 @@ internal class WebDavAttachments(private val activity: Activity, private val htt
                 require(CHECKLIST.matches(path) || WEEKLY_REVIEW_RECEIPT.matches(path)) { "Only checklists and review receipts can be read and written as text." }
                 if (device != null) {
                     if (args.action == "text_read") device.readText(path) else device.writeText(path, requireNotNull(args.body), args.etag, args.create)
-                } else {
-                    val online = connection ?: error("Checklists need a connection to the WebDAV server.")
-                    if (args.action == "text_read") readText(online, path) else writeText(online, path, requireNotNull(args.body), args.etag, args.create)
+                } else if (receipt) {
+                    if (connection == null) return JSObject().put("status", 503).put("offline", true)
+                    try {
+                        if (args.action == "text_read") readText(connection, path) else writeText(connection, path, requireNotNull(args.body), args.etag, args.create)
+                    } catch (failure: javax.net.ssl.SSLException) {
+                        throw failure
+                    } catch (_: IOException) {
+                        JSObject().put("status", 503).put("offline", true)
+                    }
+                } else withChecklistCache(args, path) { cache ->
+                    if (args.action == "text_read") readCachedChecklist(cache, connection, path)
+                    else {
+                        val online = connection ?: error("Reconnect to WebDAV to change this checklist.")
+                        val body = requireNotNull(args.body)
+                        val result = writeText(online, path, body, args.etag, args.create)
+                        if (result.getInt("status") in 200..299) rememberChecklist(cache, body, result.etag())
+                        result
+                    }
                 }
             }
             "text_delete" -> {
                 require(CHECKLIST.matches(path)) { "Only checklists or templates can be deleted here." }
                 val etag = args.etag ?: error("Read the file again before deleting it.")
                 require(etag.length >= 2 && etag.startsWith('"') && etag.endsWith('"'))
-                val result = if (device != null) device.deleteText(path, etag)
-                    else deleteText(connection ?: error("Checklists need a connection to the WebDAV server."), path, etag)
+                val result = if (device != null) device.deleteText(path, etag) else withChecklistCache(args, path) { cache ->
+                    val online = connection ?: error("Reconnect to WebDAV to delete this checklist.")
+                    deleteText(online, path, etag).also {
+                        if (it.getInt("status") in listOf(200, 204, 404)) cache.delete()
+                    }
+                }
                 if (result.getInt("status") in listOf(200, 204, 404)) {
                     local(args, "files", digest(path)).delete()
                     local(args, "folders", digest(path.substringBeforeLast('/'))).delete()
@@ -95,6 +117,53 @@ internal class WebDavAttachments(private val activity: Activity, private val htt
         val root = File(activity.filesDir, "attachment-v1/${digest(url + "\n" + username)}")
         File(root, "files").deleteRecursively()
         File(root, "folders").deleteRecursively()
+        File(root, "checklist-text").deleteRecursively()
+    }
+
+    private fun <T> withChecklistCache(args: DavArgs, path: String, work: (AtomicFile) -> T): T {
+        val key = digest(path)
+        val lock = checklistLocks[(key.hashCode() and Int.MAX_VALUE) % checklistLocks.size]
+        return synchronized(lock) { work(local(args, "checklist-text", key)) }
+    }
+
+    private fun JSObject.etag(): String? = optString("etag").takeIf { it.matches(STRONG_ETAG) }
+
+    private fun rememberChecklist(cache: AtomicFile, text: String?, etag: String?) {
+        if (text == null || etag == null) {
+            cache.delete()
+            return
+        }
+        try {
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            if (bytes.size > TEXT_LIMIT_BYTES) {
+                cache.delete()
+                return
+            }
+            SequenceInputStream("$etag\n".byteInputStream(), bytes.inputStream()).use { write(cache, it) }
+        } catch (_: IOException) {
+            // A cache failure must not turn a confirmed server write into a failed operation.
+            cache.delete()
+        }
+    }
+
+    private fun readCachedChecklist(cache: AtomicFile, connection: Connection?, path: String): JSObject {
+        if (connection != null) try {
+            val result = readText(connection, path)
+            if (result.getInt("status") == 404) cache.delete()
+            else rememberChecklist(cache, result.optString("text").takeIf { result.has("text") }, result.etag())
+            return result
+        } catch (failure: IOException) {
+            if (failure is SSLException) throw failure
+        }
+        try {
+            cache.openRead().bufferedReader(Charsets.UTF_8).use { reader ->
+                val etag = reader.readLine()
+                if (etag?.matches(STRONG_ETAG) == true) {
+                    return JSObject().put("status", 200).put("etag", etag).put("text", reader.readText()).put("cached", true)
+                }
+            }
+        } catch (_: IOException) { /* The file may not have a readable cached copy yet. */ }
+        error("Connect to WebDAV to check this file.")
     }
 
     fun discard(args: DavArgs): JSObject {
@@ -352,6 +421,7 @@ internal class WebDavAttachments(private val activity: Activity, private val htt
             return JSObject().put("entries", JSONArray(entries)).put("cached", false)
         }
         val cached = local(args, "folders", digest(folder))
+        val checklistDirectory = folder == "checklists" || folder == "checklists/templates"
         if (connection != null) try {
             val location = url(connection, folder, directory = true)
             val entries = http.newCall(properties(connection, location, "1")).execute().use { response ->
@@ -363,7 +433,11 @@ internal class WebDavAttachments(private val activity: Activity, private val htt
             entries.toString().byteInputStream().use { write(cached, it) }
             return JSObject().put("entries", entries).put("cached", false)
         } catch (failure: IOException) {
-            if (!cached.baseFile.isFile) throw failure
+            if (checklistDirectory && failure is SSLException) throw failure
+            if (!cached.baseFile.isFile && !checklistDirectory) throw failure
+        }
+        if (checklistDirectory && !cached.baseFile.isFile) {
+            return JSObject().put("entries", JSONArray()).put("unavailable", true)
         }
         val entries = if (cached.baseFile.isFile) JSONArray(cached.readFully().toString(Charsets.UTF_8)) else JSONArray()
         return JSObject().put("entries", entries).put("cached", true)
@@ -450,6 +524,8 @@ internal class WebDavAttachments(private val activity: Activity, private val htt
     private fun digest(value: String) = value.byteInputStream().use(::digest).joinToString("") { "%02x".format(it) }
 
     companion object {
+        private val STRONG_ETAG = Regex("^\"[^\"\\r\\n]*\"$")
+
         /** Lists and checklists are plain text; a larger file is refused instead of filling the memory (BF-51). */
         const val TEXT_LIMIT_BYTES = 10L * 1024 * 1024
 

@@ -1,23 +1,41 @@
 // SPDX-License-Identifier: MIT
 import {
-  appendChecklistItem, availableChecklistPath, checklistFolder, checklistName, isChecklistPath, isTemplatePath, reapplyCheck, setChecked, templateCopy, templateFolder,
-  uncheckAll, uncheckedTemplateText, weeklyReviewTemplate,
+  appendChecklistItem, availableChecklistPath, checklistFolder, checklistName, isChecklistPath, isTemplatePath, reapplyCheck, templateCopy, templateFolder,
+  uncheckedTemplateText, weeklyReviewTemplate,
 } from '../core/models/checklists.ts';
 import type { AttachmentEntry } from '../core/models/attachments.ts';
+import { applyChecklistChecks, rebaseChecklistChecks, toggleChecklistItem, uncheckVisibleItems, withoutChecklistBom } from '../core/models/checklistChecks.ts';
+import type { ChecklistCheck } from '../core/models/checklistChecks.ts';
 
-export type TextResponse = { status: number; text?: string; etag?: string; malformed?: boolean };
+export type TextResponse = { status: number; text?: string; etag?: string; malformed?: boolean; cached?: boolean; pending?: true; conflict?: true; confirming?: true; removing?: true; creating?: true; offline?: true };
 export type TextCondition = { etag: string } | { create: true };
+export type AttachmentListing = { entries: AttachmentEntry[]; cached?: boolean; unavailable?: boolean };
 
 /** File access the checklist screens need. WebDAV and the device folder both provide it. */
 export type ChecklistFiles = {
-  list(folder: string): Promise<{ entries: AttachmentEntry[]; cached?: boolean }>;
+  list(folder: string): Promise<AttachmentListing>;
   readText(path: string): Promise<TextResponse>;
   writeText(path: string, body: string, condition: TextCondition): Promise<TextResponse>;
   deleteText(path: string, etag: string): Promise<TextResponse>;
+  queueChecks?(current: ChecklistText, changes: readonly ChecklistCheck[]): Promise<ChecklistText>;
+  queueAppend?(current: ChecklistText, item: string): Promise<ChecklistText>;
+  queueDelete?(path: string, version: ChecklistDeletion): Promise<void>;
+  queueCreate?(path: string, text: string): Promise<void>;
+  renameCreation?(path: string, destination: string): Promise<void>;
+  queueWeeklyTemplate?(): Promise<void>;
+  pendingWeeklyTemplate?: boolean;
+  pendingCreations?: readonly { path: string; conflict?: true }[];
+  pendingDeletions?: readonly string[];
+  discardChecks?(path: string): Promise<void>;
 };
 
-export type ChecklistText = { path: string; text: string; etag?: string };
-export type ChecklistIndex = { checklists: string[]; templates: string[] };
+export type ChecklistText = { path: string; text: string; etag?: string; cached?: true; pending?: true; conflict?: true; confirming?: true; removing?: true; creating?: true };
+export type ChecklistDeletion = { etag: string; cached?: true; text?: string };
+type ChecklistDirectory = 'checklists' | 'templates';
+export type ChecklistDirectoryState = 'fresh' | 'cached' | 'unavailable';
+export type ChecklistIndex = Record<ChecklistDirectory, string[]> & {
+  state?: Record<ChecklistDirectory, ChecklistDirectoryState>;
+};
 
 export const sampleTemplatePath = `${templateFolder}/weekly-review.txt`;
 export const samplePath = `${checklistFolder}/weekly-review.txt`;
@@ -25,20 +43,28 @@ export const samplePath = `${checklistFolder}/weekly-review.txt`;
 const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' });
 
 /** Checklists directly in `checklists/` and templates in `checklists/templates/`. Other subfolders are ignored. */
-export async function listChecklists(files: ChecklistFiles, onChecklists?: (paths: string[]) => void): Promise<ChecklistIndex> {
-  const pick = (entries: AttachmentEntry[], folder: string) => entries
-    .filter(({ path, directory }) => !directory && path.startsWith(`${folder}/`) && !path.slice(folder.length + 1).includes('/') &&
-      isChecklistPath(path))
-    .map(({ path }) => path).sort(byName);
+export async function listChecklists(files: ChecklistFiles, onChecklists?: (paths: string[], state: ChecklistDirectoryState) => void): Promise<ChecklistIndex> {
+  async function read(folder: string) {
+    const listing = await files.list(folder);
+    const state: ChecklistDirectoryState = listing.unavailable ? 'unavailable' : listing.cached ? 'cached' : 'fresh';
+    const paths = listing.entries
+      .filter(({ path, directory }) => !directory && path.startsWith(`${folder}/`) && !path.slice(folder.length + 1).includes('/') &&
+        isChecklistPath(path))
+      .map(({ path }) => path).sort(byName);
+    return { paths, state };
+  }
   const [checklists, templates] = await Promise.all([
-    files.list(checklistFolder).then(({ entries }) => {
-      const paths = pick(entries, checklistFolder);
-      onChecklists?.(paths);
-      return paths;
+    read(checklistFolder).then((result) => {
+      onChecklists?.(result.paths, result.state);
+      return result;
     }),
-    files.list(templateFolder).then(({ entries }) => pick(entries, templateFolder)),
+    read(templateFolder),
   ]);
-  return { checklists, templates };
+  return {
+    checklists: checklists.paths, templates: templates.paths,
+    ...(checklists.state !== 'fresh' || templates.state !== 'fresh'
+      ? { state: { checklists: checklists.state, templates: templates.state } } : {}),
+  };
 }
 
 export async function readChecklist(files: ChecklistFiles, path: string): Promise<(ChecklistText & { etag: string }) | null> {
@@ -46,12 +72,19 @@ export async function readChecklist(files: ChecklistFiles, path: string): Promis
   const response = await files.readText(path);
   if (response.status === 404) return null;
   if (response.malformed) throw new Error(`${path} is not valid UTF-8 text.`);
-  if (response.status !== 200 || response.text === undefined || !response.etag) throw new Error('The checklist could not be read. Try again.');
-  return { path, text: response.text, etag: response.etag };
+  if (response.status !== 200 || response.text === undefined || response.etag === undefined ||
+    (!response.etag && !response.creating)) throw new Error('The checklist could not be read. Try again.');
+  return {
+    path, text: response.text, etag: response.etag,
+    ...(response.cached && { cached: true }), ...(response.pending && { pending: true }), ...(response.conflict && { conflict: true }),
+    ...(response.confirming && { confirming: true }),
+    ...(response.removing && { removing: true }),
+    ...(response.creating && { creating: true }),
+  };
 }
 
 export type ChecklistChange = (text: string) => string | undefined;
-export type ChecklistResult = { checklist: ChecklistText; outcome: 'saved' | 'reloaded' | 'missing' };
+export type ChecklistResult = { checklist: ChecklistText; outcome: 'saved' | 'reloaded' | 'missing' | 'queued' };
 
 /**
  * Writes a change on the version the app read. If the file changed in the meantime, the change is
@@ -63,6 +96,8 @@ export async function changeChecklist(
 ): Promise<ChecklistResult> {
   const observed = current.etag ? current : await readChecklist(files, current.path);
   if (!observed) return { checklist: current, outcome: 'missing' };
+  if (observed.cached) throw new Error('Reconnect to WebDAV to change this checklist.');
+  if (observed.pending) throw new Error('Sync the checklist changes before editing it.');
   let base = observed;
   let next = base === current ? change(base.text) : rebase(base.text);
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -76,6 +111,7 @@ export async function changeChecklist(
       try {
         const latest = await readChecklist(files, base.path);
         if (!latest) return { checklist: saved, outcome: 'missing' };
+        if (latest.cached) return { checklist: saved, outcome: 'saved' };
         return { checklist: latest, outcome: latest.text === next ? 'saved' : 'reloaded' };
       } catch {
         return { checklist: saved, outcome: 'saved' };
@@ -84,6 +120,7 @@ export async function changeChecklist(
     if (response.status !== 412) throw new Error('The checklist could not be saved. Try again.');
     const latest = await readChecklist(files, base.path);
     if (!latest) return { checklist: base, outcome: 'missing' };
+    if (latest.cached) return { checklist: latest, outcome: 'reloaded' };
     base = latest;
     next = rebase(latest.text);
     if (next === undefined) return { checklist: latest, outcome: 'reloaded' };
@@ -91,19 +128,32 @@ export async function changeChecklist(
   throw new Error('The checklist keeps changing. Try again.');
 }
 
-export function checkItem(files: ChecklistFiles, current: ChecklistText, line: number, checked: boolean) {
-  return changeChecklist(files, current, (text) => setChecked(text, line, checked),
-    (latest) => reapplyCheck(current.text, line, checked, latest));
+export async function checkItem(files: ChecklistFiles, current: ChecklistText, line: number, checked: boolean): Promise<ChecklistResult> {
+  if ((current.cached || current.pending) && files.queueChecks) {
+    return { checklist: await files.queueChecks(current, [{ line, checked }]), outcome: 'queued' };
+  }
+  return changeChecklist(files, current, (text) => toggleChecklistItem(text, line, checked), (latest) => {
+    const rebased = reapplyCheck(withoutChecklistBom(current.text), line, checked, withoutChecklistBom(latest));
+    if (rebased === undefined) return;
+    return (latest.startsWith('\uFEFF') ? '\uFEFF' : '') + rebased;
+  });
 }
 
-export function uncheckEverything(files: ChecklistFiles, current: ChecklistText) {
-  return changeChecklist(files, current, uncheckAll, uncheckAll);
+export async function uncheckEverything(files: ChecklistFiles, current: ChecklistText): Promise<ChecklistResult> {
+  const changes = uncheckVisibleItems(current.text);
+  if (!changes.length) return { checklist: current, outcome: current.pending ? 'queued' : 'saved' };
+  if ((current.cached || current.pending) && files.queueChecks) {
+    return { checklist: await files.queueChecks(current, changes), outcome: 'queued' };
+  }
+  return changeChecklist(files, current, (text) => applyChecklistChecks(text, changes),
+    (latest) => rebaseChecklistChecks(current.text, changes, latest));
 }
 
 export async function addChecklistItem(files: ChecklistFiles, current: ChecklistText, value: string) {
   const item = value.trim();
   if (!item || /[\r\n]/u.test(item)) throw new Error('Enter one checklist item.');
   if (!isChecklistPath(current.path) || isTemplatePath(current.path)) throw new Error('Open a checklist to add items.');
+  if ((current.cached || current.pending) && files.queueAppend) return files.queueAppend(current, item);
   const append = (text: string) => appendChecklistItem(text, item);
   const result = await changeChecklist(files, current, append, append);
   if (result.outcome === 'missing') throw new Error('This checklist was removed. Close this form and refresh the checklist.');
@@ -114,15 +164,16 @@ export async function addChecklistItem(files: ChecklistFiles, current: Checklist
  * Copies a template to an unused path in `checklists/` and returns that path. The copy is
  * written only if the path does not exist yet, so no file is ever replaced, and has no checks.
  */
-export async function createFromTemplate(files: ChecklistFiles, template: string, name: string, known: ReadonlySet<string>) {
+export async function createFromTemplate(files: ChecklistFiles, template: string, name: string, known: ReadonlySet<string>, offline = false) {
   const source = await readChecklist(files, template);
   if (!source) throw new Error('This template is no longer in the checklists folder.');
-  return createNamedChecklist(files, name, templateCopy(source.text), known);
+  if (source.creating || source.removing) throw new Error('Wait for this template to sync before copying it.');
+  return createNamedChecklist(files, name, templateCopy(source.text), known, false, offline);
 }
 
 /** Saves a new checklist or template from one item per line. A template starts unchecked. */
 export async function createNamedChecklist(
-  files: ChecklistFiles, name: string, text: string, known: ReadonlySet<string>, asTemplate = false,
+  files: ChecklistFiles, name: string, text: string, known: ReadonlySet<string>, asTemplate = false, offline = false,
 ) {
   const folder = asTemplate ? templateFolder : checklistFolder;
   const kind = asTemplate ? 'template' : 'checklist';
@@ -131,6 +182,11 @@ export async function createNamedChecklist(
   for (let attempt = 0; attempt < 20; attempt++) {
     const path = availableChecklistPath(name, taken, folder);
     if (!path) throw new Error(`Enter a name for the ${kind}.`);
+    if (offline) {
+      if (!files.queueCreate) throw new Error(`Reconnect to create the ${kind}.`);
+      await files.queueCreate(path, body);
+      return path;
+    }
     const response = await files.writeText(path, body, { create: true });
     if (response.status >= 200 && response.status < 300) return path;
     if (response.status !== 412) throw new Error(`The ${kind} could not be created. Try again.`);
@@ -144,15 +200,22 @@ export async function checklistVersion(files: ChecklistFiles, path: string) {
   if (!isChecklistPath(path)) throw new Error('Choose a checklist or template.');
   const response = await files.readText(path);
   if (response.status === 404) return null;
+  if (response.cached && !files.queueDelete) throw new Error('Reconnect to WebDAV to check the file version before deleting it.');
+  if (response.pending) throw new Error('Sync the checklist changes before deleting it.');
   if (response.status !== 200 || !response.etag) throw new Error('The file version could not be read. Try again.');
-  return response.etag;
+  return { etag: response.etag, text: response.text, ...(response.cached && { cached: true }) } satisfies ChecklistDeletion;
 }
 
-export async function deleteChecklist(files: ChecklistFiles, path: string, etag: string) {
+export async function deleteChecklist(files: ChecklistFiles, path: string, version: ChecklistDeletion) {
   if (!isChecklistPath(path)) throw new Error('Choose a checklist or template.');
-  const { status } = await files.deleteText(path, etag);
-  if (status === 412) return false;
-  if (status === 404 || status === 200 || status === 204) return true;
+  if (version.cached) {
+    if (!files.queueDelete) throw new Error('Reconnect to WebDAV before deleting this file.');
+    await files.queueDelete(path, version);
+    return 'queued';
+  }
+  const { status } = await files.deleteText(path, version.etag);
+  if (status === 412) return 'changed';
+  if (status === 404 || status === 200 || status === 204) return 'deleted';
   throw new Error('The file could not be deleted. Try again.');
 }
 
@@ -171,13 +234,18 @@ export async function createMissingChecklist(files: ChecklistFiles, path: string
 }
 
 /** Creates an unchecked copy, using an existing saved Weekly Review template if available. */
-export async function createWeeklyReviewChecklist(files: ChecklistFiles, index: ChecklistIndex) {
+export async function createWeeklyReviewChecklist(files: ChecklistFiles, index: ChecklistIndex, offline = false) {
   const saved = index.templates.includes(sampleTemplatePath) ? await readChecklist(files, sampleTemplatePath) : null;
-  return createNamedChecklist(files, checklistName(samplePath), templateCopy(saved?.text ?? weeklyReviewTemplate), new Set(index.checklists));
+  if (saved?.creating || saved?.removing) throw new Error('Wait for the Weekly Review template to sync before copying it.');
+  return createNamedChecklist(files, checklistName(samplePath), templateCopy(saved?.text ?? weeklyReviewTemplate), new Set(index.checklists), false, offline);
 }
 
 /** Installs the standard template once, keeping an existing copy as it is. */
-export async function ensureWeeklyReviewTemplate(files: ChecklistFiles) {
+export async function ensureWeeklyReviewTemplate(files: ChecklistFiles, offline = false) {
+  if (offline) {
+    await files.queueWeeklyTemplate?.();
+    return;
+  }
   const { status } = await files.writeText(sampleTemplatePath, weeklyReviewTemplate, { create: true });
   if (status !== 412 && (status < 200 || status >= 300)) throw new Error('The Weekly Review template could not be saved to this folder.');
 }

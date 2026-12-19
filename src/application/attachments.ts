@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { linkablePath } from '../core/models/attachments.ts';
+import { fileLinkForPath, linkablePath } from '../core/models/attachments.ts';
 import type { AttachmentUpload } from '../core/models/attachments.ts';
 import type { Collection, LocatedRecord } from '../core/models/collection.ts';
 import { readRecords } from '../core/models/collection.ts';
@@ -15,14 +15,22 @@ export function fileLinks(raw: string): string[] {
   return parseDocument(raw).lines.flatMap(({ record }) => record?.metadata.flatMap(({ key, value }) => key === 'file' ? [value] : []) ?? []);
 }
 
-export function operationWaitsForFile(operation: PendingOperation, uploads: readonly AttachmentUpload[]) {
-  return linksPendingAttachments(operation.files.map(({ after }) => after), uploads);
+export function operationWaitsForFile(operation: PendingOperation, destinations: readonly { path: string }[]) {
+  return linksPendingAttachments(operation.files.map(({ after }) => after), destinations);
 }
 
-export function linksPendingAttachments(texts: readonly string[], uploads: readonly AttachmentUpload[]) {
-  if (!uploads.length) return false;
-  const paths = new Set(uploads.map(({ path }) => linkablePath(path)));
+export function linksPendingAttachments(texts: readonly string[], destinations: readonly { path: string }[]) {
+  if (!destinations.length) return false;
+  const paths = new Set(destinations.map(({ path }) => linkablePath(path)));
   return texts.some((text) => fileLinks(text).some((value) => paths.has(linkablePath(value))));
+}
+
+export function pendingFileDestinations(journal: JournalDocument) {
+  const drafts = (journal.checklistChecks ?? []).flatMap((job) => {
+    const path = job.create && fileLinkForPath(job.path);
+    return path ? [{ path }] : [];
+  });
+  return [...journal.uploads ?? [], ...drafts];
 }
 
 export function replaceFileLink(collection: Collection, row: LocatedRecord, index: number, path: string | null): Collection {
@@ -36,11 +44,14 @@ export function replaceFileLink(collection: Collection, row: LocatedRecord, inde
   return { ...collection, [row.file]: serializeDocument(document) };
 }
 
-export function occupiedAttachmentPaths(journal: JournalDocument) {
-  const paths = new Set(journal.uploads?.map(({ path }) => linkablePath(path) ?? path) ?? []);
+export function referencedAttachmentPaths(journal: JournalDocument) {
+  const paths = new Set<string>();
+  const { plan, parked, resolution } = journal.webdav ?? {};
   const sources = [...Object.values(journal.snapshot.collection), ...Object.values(journal.snapshot.undo?.collection ?? {}),
     ...Object.values(journal.webdav?.files ?? {}).map(({ text }) => text),
-    ...journal.pending.flatMap(({ files }) => files.flatMap(({ before, after }) => [before, after]))];
+    ...journal.pending.flatMap(({ files }) => files.flatMap(({ before, after }) => [before, after])),
+    ...[plan, ...parked ?? [], resolution].flatMap((item) => item?.writes.flatMap(({ target, observed }) => [target, observed?.text ?? '']) ?? []),
+    ...journal.calendarTransfers?.map(({ record }) => record.raw) ?? []];
   for (const text of sources) for (const value of fileLinks(text)) {
     const path = linkablePath(value);
     if (path) paths.add(path);
@@ -48,20 +59,36 @@ export function occupiedAttachmentPaths(journal: JournalDocument) {
   return paths;
 }
 
+export function occupiedAttachmentPaths(journal: JournalDocument) {
+  return new Set([...referencedAttachmentPaths(journal), ...pendingFileDestinations(journal).map(({ path }) => linkablePath(path) ?? path)]);
+}
+
 export function redirectUpload(journal: JournalDocument, id: string, path: string): JournalDocument {
   const upload = journal.uploads?.find((item) => item.id === id);
   if (!upload || upload.state !== 'collision') throw new Error('The pending upload changed. Open it again.');
   if (linkablePath(path) !== path || occupiedAttachmentPaths(journal).has(path)) throw new Error('Choose a different destination for this file.');
+  return advanceJournal(journal, { ...redirectLocalFileLinks(journal, linkablePath(upload.path) ?? upload.path, path),
+    uploads: journal.uploads?.map((item) => item.id === id ? { id, path, state: 'queued' } : item) });
+}
+
+export function redirectLocalFileLinks(journal: JournalDocument, from: string, to: string) {
+  const mentions = (text: string) => fileLinks(text).some((value) => linkablePath(value) === from);
   const remoteLinkedFiles = new Set(collectionFiles.filter((file) =>
-    fileLinks(journal.webdav?.files[file].text ?? '').includes(upload.path)));
+    mentions(journal.webdav?.files[file].text ?? '')));
   if (journal.pending.some((operation) => operation.files.some(({ file, before, after }) =>
-    remoteLinkedFiles.has(file) && [before, after].some((text) => fileLinks(text).includes(upload.path))))) {
+    remoteLinkedFiles.has(file) && [before, after].some(mentions)))) {
     throw new Error('This file is linked by both the server and pending edits in the same list. Resolve those changes before choosing a new filename.');
   }
-  const rewriteLine = (raw: string) => rewriteTokens(raw, (token) => token === `file:${upload.path}` ? `file:${path}` : token);
+  const { plan, parked, resolution } = journal.webdav ?? {};
+  if ([plan, ...parked ?? [], resolution].some((item) => item?.writes.some(({ target, observed }) =>
+    mentions(target) || mentions(observed?.text ?? ''))) || journal.calendarTransfers?.some(({ record }) => mentions(record.raw))) {
+    throw new Error('This link is part of an in-progress sync or calendar transfer. Resolve that change before choosing a new filename.');
+  }
+  const rewriteLine = (raw: string) => rewriteTokens(raw, (token) =>
+    token.startsWith('file:') && linkablePath(token.slice(5)) === from ? `file:${to}` : token);
   const rewrite = (text: string) => {
     const document = parseDocument(text);
-    document.lines = document.lines.map((line) => line.record?.metadata.some(({ key, value }) => key === 'file' && value === upload.path)
+    document.lines = document.lines.map((line) => line.record?.metadata.some(({ key, value }) => key === 'file' && linkablePath(value) === from)
       ? { ...line, raw: rewriteLine(line.raw) } : line);
     return serializeDocument(document);
   };
@@ -74,8 +101,7 @@ export function redirectUpload(journal: JournalDocument, id: string, path: strin
   })) }));
   const snapshot = rewriteSnapshot(journal.snapshot);
   if (snapshot.undo) snapshot.undo = rewriteSnapshot(snapshot.undo);
-  return advanceJournal(journal, { pending, snapshot,
-    uploads: journal.uploads?.map((item) => item.id === id ? { id, path, state: 'queued' } : item) });
+  return { pending, snapshot };
 }
 
 export function addStagedUploads(journal: JournalDocument, collection: Collection, staged: AttachmentUpload[]) {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { readRecords } from '../../core/models/collection.ts';
-import { linksPendingAttachments } from '../../application/attachments.ts';
+import { linksPendingAttachments, pendingFileDestinations } from '../../application/attachments.ts';
 import type { Collection, LocatedRecord } from '../../core/models/collection.ts';
 import { collectionFiles } from '../../core/models/document.ts';
 import type { CollectionFile } from '../../core/models/document.ts';
@@ -246,8 +246,8 @@ export async function saveConflictResolution(
   const current = await store.read();
   if (!current?.webdav?.conflict || current.token !== review.token) throw new Error('The saved versions changed. Open the conflict again.');
   const target = resolutionTarget(review, choice);
-  if (linksPendingAttachments(Object.values(target), current.uploads ?? [])) {
-    throw new Error('Sync the pending attachments before applying this resolution.');
+  if (linksPendingAttachments(Object.values(target), pendingFileDestinations(current))) {
+    throw new Error('Sync the pending attachments or checklists before applying this resolution.');
   }
   for await (const { file, result } of readListFiles(transport, collectionFiles, review.remote)) {
     if (result.status === 'rejected') throw result.reason;

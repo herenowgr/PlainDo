@@ -8,6 +8,9 @@ import { isAttachmentUpload } from '../core/models/attachments.ts';
 import type { AttachmentUpload } from '../core/models/attachments.ts';
 import { isCalendarTransfer } from '../core/models/calendarTransfer.ts';
 import type { CalendarTransfer } from '../core/models/calendarTransfer.ts';
+import { isPendingChecklistChecks } from '../core/models/checklistChecks.ts';
+import type { PendingChecklistChecks } from '../core/models/checklistChecks.ts';
+import { isWeeklyReviewOccurrenceKey } from '../core/models/weeklyReview.ts';
 import { isPreviewState } from './previewCollection.ts';
 import type { PreviewState } from './previewCollection.ts';
 import { isStrongEtag } from '../sync/etag.ts';
@@ -21,6 +24,7 @@ export type PendingOperation = {
   kind: Operation;
   files: FileChange[];
 };
+export type WeeklyReviewRequest = { id: string; occurrence?: string };
 
 export type JournalDocument = {
   format: 1;
@@ -33,6 +37,8 @@ export type JournalDocument = {
   contexts?: { saved: string[]; pending: string[]; removed?: string[] };
   uploads?: AttachmentUpload[];
   calendarTransfers?: CalendarTransfer[];
+  checklistChecks?: PendingChecklistChecks[];
+  weeklyReviewRequest?: WeeklyReviewRequest;
   acceptedShares?: string[];
 };
 
@@ -87,6 +93,13 @@ export function decodeJournal(value: unknown): JournalDocument | null {
       (document.calendarTransfers === undefined || (Array.isArray(document.calendarTransfers) &&
         document.calendarTransfers.every(isCalendarTransfer) &&
         new Set(document.calendarTransfers.map(({ id }) => id)).size === document.calendarTransfers.length)) &&
+      (document.checklistChecks === undefined || (!!document.webdav && Array.isArray(document.checklistChecks) &&
+        document.checklistChecks.every(isPendingChecklistChecks) &&
+        new Set(document.checklistChecks.map(({ path }) => path)).size === document.checklistChecks.length)) &&
+      (document.weeklyReviewRequest === undefined || (!!document.webdav && !!document.weeklyReviewRequest &&
+        typeof document.weeklyReviewRequest.id === 'string' && document.weeklyReviewRequest.id.length > 0 &&
+        (document.weeklyReviewRequest.occurrence === undefined ||
+          isWeeklyReviewOccurrenceKey(document.weeklyReviewRequest.occurrence)))) &&
       (document.views === undefined || (!!document.views && isCustomViews(document.views.base) && isCustomViews(document.views.items))) &&
       (document.contexts === undefined || (!!document.contexts && Array.isArray(document.contexts.saved) &&
         Array.isArray(document.contexts.pending) && [...document.contexts.saved, ...document.contexts.pending].every(isSavedContext) &&
@@ -148,7 +161,7 @@ export function journalChange(current: JournalDocument, snapshot: PreviewState, 
   return { ...proposed, pending };
 }
 
-export function advanceJournal(current: JournalDocument, changes: Partial<Pick<JournalDocument, 'snapshot' | 'pending' | 'webdav' | 'views' | 'contexts' | 'uploads' | 'calendarTransfers'>>): JournalDocument {
+export function advanceJournal(current: JournalDocument, changes: Partial<Pick<JournalDocument, 'snapshot' | 'pending' | 'webdav' | 'views' | 'contexts' | 'uploads' | 'calendarTransfers' | 'checklistChecks' | 'weeklyReviewRequest'>>): JournalDocument {
   const revision = current.revision + 1;
   if (!Number.isSafeInteger(revision)) throw new Error('Collection journal revision limit reached.');
   return { ...current, ...changes, revision, token: crypto.randomUUID() };

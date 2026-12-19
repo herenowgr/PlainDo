@@ -19,9 +19,16 @@
 .checklist-name-hint { color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
 .checklist-name-hint:empty { position: absolute; }
 .checklist-preview ul { margin: 4px 0 8px; padding-inline-start: 20px; }
+.checklist-preview pre { max-block-size: 12em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .template-copy h3 { margin: 0; font-size: 1.25rem; }
 .checklists-screen { display: grid; gap: 20px; }
 .checklists-screen > p { margin: 0; }
+.checklists-review { border-block: 1px solid var(--line); padding-block: 12px; }
+.checklists-review-entry { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.checklists-review-entry :is(h2, p) { margin: 0; }
+.checklists-review-entry h2 { font-size: 1rem; }
+.checklists-review > .checklist-group { margin-block-start: 8px; }
+.checklists-templates-action { justify-self: start; }
 .checklist-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
 .checklist-row > .list-link { flex: 1 1 8em; min-width: 0; }
 .checklist-row .row-menu { margin-inline-start: auto; }
