@@ -35,7 +35,7 @@ import { recurrenceProblem, unchangedSuccessor } from '../../application/recurri
 import { displayMetadataValue } from '../../core/parser/tokens.ts';
 import type { OccurrenceProof } from '../../application/recurringActions.ts';
 import { activateTicklers, holdRestoredTicklers, retainedTicklerHold } from '../../application/ticklers.ts';
-import { memoryChecklistFiles, samplePath } from '../../application/checklists.ts';
+import { memoryChecklistFiles, readChecklist, samplePath } from '../../application/checklists.ts';
 import { withChecklistChecks } from '../../sync/webdav/checklists.ts';
 import { configureWeeklyReview, openWeeklyReviews, reviewSettings, skipWeeklyReview } from '../../application/weeklyReview.ts';
 import type { WeeklyReviewSettings as ReviewSettings } from '../../application/weeklyReview.ts';
@@ -43,6 +43,8 @@ import { acknowledgeScheduledReset, openReviewSession, readReviewSession, Review
 import type { ReviewDestination, ReviewOccurrence, ReviewSession, ReviewSessionState } from '../../application/weeklyReviewSession.ts';
 import type { ChecklistFiles } from '../../application/checklists.ts';
 import { ChecklistScreen, ChecklistsContext, ChecklistsScreen } from '../checklists/Checklists.tsx';
+import { withoutChecklistBom } from '../../core/models/checklistChecks.ts';
+import { checklistItems } from '../../core/models/checklists.ts';
 import { isCalendarDate, localDate, readRecords } from '../../core/models/collection.ts';
 import type { Collection, LocatedRecord } from '../../core/models/collection.ts';
 import { energyLevels, isEnergyContext } from '../../core/rules/energy.ts';
@@ -86,7 +88,7 @@ import { useModalDialog } from '../useModalDialog.ts';
 import { SharedCapture } from './SharedCapture.tsx';
 import { undoNoticeTimeout } from '../../design/undoTimeout.ts';
 import { groupedUndo } from '../../application/undoGroup.ts';
-import { DesktopFrame } from '../desktop/DesktopFrame.tsx';
+import { DesktopFrame, useNarrowDesktop } from '../desktop/DesktopFrame.tsx';
 import { windowsDesktop } from '../../platform/windows.ts';
 import { openExternalLocation, preflightFolderWrite, stageDesktopFile } from '../../platform/localFolder.ts';
 import { DesktopImport } from '../desktop/DesktopImport.tsx';
@@ -332,6 +334,9 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   }>();
   const [listOptions, setListOptions] = useState<ListOptions>(savedListOptions);
   const [reviewActive, setReviewActive] = useState(false);
+  const [reviewProgress, setReviewProgress] = useState<{ checked: number; total: number }>();
+  const [desktopReviewCollapsed, setDesktopReviewCollapsed] = useState(false);
+  const narrowDesktop = useNarrowDesktop();
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewChoice, setReviewChoice] = useState<ReviewChoice>();
   const changingReview = useRef(false);
@@ -520,6 +525,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     setRecordDialog(undefined);
     setCaptureDestination(undefined);
     if (next.kind === 'list' && next.name === 'Home') restoreReviewList();
+    if (windowsDesktop && next.kind === 'checklist' && next.session) setDesktopReviewCollapsed(false);
     // DS-UNDO-01: leaving the screen closes the Undo notice. After a save, this runs with the
     // previous render's notice, so the new notice of the save itself stays. Opening an editor or
     // capture from the screen, and coming back from it, keep the notice (DS-UNDO-02).
@@ -673,10 +679,19 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   }
 
   useEffect(() => {
-    if (!checklists || (windowsDesktop ? page.kind !== 'checklists' || page.back : page.kind !== 'list' || page.name !== 'Home')) return;
+    const home = page.kind === 'list' && page.name === 'Home';
+    const desktopChecklists = windowsDesktop && page.kind === 'checklists' && !page.back;
+    if (!checklists || !(home || desktopChecklists)) return;
     let active = true;
-    void readReviewSession(checklists).then(({ session }) => {
-      if (active) setReviewActive(!!session);
+    void readReviewSession(checklists).then(async ({ session }) => {
+      if (!active) return;
+      setReviewActive(!!session);
+      if (!session) setReviewProgress(undefined);
+      if (!desktopChecklists || !session) return;
+      const current = await readChecklist(checklists, samplePath);
+      if (!active) return;
+      const items = checklistItems(withoutChecklistBom(current?.text ?? ''));
+      setReviewProgress(current ? { checked: items.filter(({ checked }) => checked).length, total: items.length } : undefined);
     }).catch(() => { /* Opening the review displays storage errors with a retry. */ });
     return () => { active = false; };
   }, [checklists, page, resume]);
@@ -747,6 +762,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       }
       const alreadyPrepared = occurrence && !before.session?.finishing ? await acknowledgeScheduledReset(checklists, occurrence) : false;
       const session = await openReviewSession(checklists, before, today, key, fresh, alreadyPrepared);
+      if (before.session?.run !== session.run) setReviewProgress(undefined);
       if (reviewRequest) await saveReviewRequest(reviewRequest, undefined);
       const position = reviewPosition.current;
       reviewPosition.current = position?.run === session.run ? { run: session.run, step: position.step } : undefined;
@@ -761,6 +777,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       } catch { /* Continue without a saved position if local preferences are unavailable. */ }
       setReviewChoice(undefined);
       setReviewActive(true);
+      setDesktopReviewCollapsed(false);
       navigate({ kind: 'checklist', path: samplePath, session, back });
     } catch (failure) {
       setReviewChoice(undefined);
@@ -818,6 +835,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       try { await saveReviewStep(reviewPage.session.run); }
       catch { /* A closed review uses a different run the next time it starts. */ }
       setReviewActive(false);
+      setReviewProgress(undefined);
       reviewPosition.current = undefined;
       navigate(reviewPage.back);
     } catch (failure) {
@@ -833,6 +851,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     try { await saveReviewStep(run, step); }
     catch { /* Back can still restore the position in this app session. */ }
     finally { changingReview.current = false; }
+    const previousProjects = reviewReturn.current?.projects;
+    if (windowsDesktop) restoreReviewList();
     if (destination === 'lastWeek' || destination === 'upcoming') {
       navigate({ kind: 'calendarShortcut', back: reviewPage, range: destination === 'lastWeek'
         ? { mode: 'week', date: offsetDays(today, -7) } : { mode: 'agenda', date: today } });
@@ -848,7 +868,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     }[destination] as ListPage;
     reviewReturn.current = { name, page: reviewPage };
     if (name === 'projects.txt') {
-      reviewReturn.current.projects = { filters: listOptions[name], uncoveredOnly: uncoveredProjectsOnly };
+      reviewReturn.current.projects = previousProjects ?? { filters: listOptions[name], uncoveredOnly: uncoveredProjectsOnly };
       setUncoveredProjectsOnly(false);
       setListOptions((options) => ({ ...options, 'projects.txt': { sort: options[name]?.sort } }));
     }
@@ -1125,10 +1145,24 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   const structuredReview = page.kind === 'checklist' && page.session ? { ...page, session: page.session } : undefined;
   const returningReview = page.kind === 'editor' && page.returnTo?.kind === 'checklist' && page.returnTo.session
     ? { ...page.returnTo, session: page.returnTo.session } : undefined;
-  const desktopReview = windowsDesktop ? structuredReview ?? returningReview ?? reviewReturn.current?.page : undefined;
+  const calendarBack = shownCalendar?.back;
+  const calendarReview = calendarBack?.kind === 'checklist' && calendarBack.session
+    ? { ...calendarBack, session: calendarBack.session } : undefined;
+  const stepList = page.kind === 'list' ? page.name : desktopEditor ? page.from : calendarBack?.kind === 'list' ? calendarBack.name : undefined;
+  const listReview = stepList === reviewReturn.current?.name ? reviewReturn.current?.page : undefined;
+  const stepReview = calendarReview ?? (page.kind === 'checklists' ? page.back : undefined) ?? listReview;
+  const desktopReview = windowsDesktop && !narrowDesktop && !desktopReviewCollapsed
+    ? structuredReview ?? returningReview ?? stepReview : undefined;
+  const reviewOrigin = desktopReview && structuredReview ? structuredReview.back : undefined;
+  const shownChecklists = page.kind === 'checklists' ? page : reviewOrigin?.kind === 'checklists' ? reviewOrigin : undefined;
   const currentList = page.kind === 'list' ? page.name : desktopViewOrigin?.kind === 'list' ? desktopViewOrigin.name : (desktopEditor && !desktopContext && !shownSearch && !shownCalendar) || desktopMove ? page.from
-    : structuredReview && desktopReview ? desktopReview.back.kind === 'list' ? desktopReview.back.name : 'Home' : null;
+    : reviewOrigin?.kind === 'list' ? reviewOrigin.name : null;
   const fromReview = !!currentList && reviewReturn.current?.name === currentList;
+  const dueReview = windowsDesktop && currentList === 'Home' && !reviewActive
+    ? openWeeklyReviews(records).find((row) => {
+      const review = weeklyReview(row);
+      return review?.path === samplePath && review.date <= today;
+    }) : undefined;
   const subset = page.kind === 'list' ? page.subset : editorOrigin?.kind === 'list' ? editorOrigin.subset : undefined;
   const activeFilters = currentList && !subset ? listOptions[currentList] ?? {} : {};
   const activeView = page.kind === 'views' ? views.find(({ id }) => id === page.id) : undefined;
@@ -1542,12 +1576,13 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         review={checklistPage.review} initialNotice={checklistPage.notice} backLabel={desktopReview ? 'Close' : checklistPage.back.kind === 'checklists' ? 'Checklists' : 'Back'}
         onBack={() => {
           if (changingReview.current) return;
-          if (desktopReview && page.kind !== 'checklist') { restoreReviewList(); navigate(list(currentList ?? 'Home')); }
+          if (desktopReview && page.kind !== 'checklist') setDesktopReviewCollapsed(true);
           else navigate(checklistPage.back);
         }}
         structured={checklistReview && {
           session: checklistReview.session, busy: reviewBusy, finish: () => void finishReview(checklistReview),
           openStep: (destination, step) => void openReviewStep(checklistReview, destination, step),
+          onProgress: windowsDesktop ? setReviewProgress : undefined,
           restorePosition: (screen) => {
             const position = reviewPosition.current;
             if (position?.run !== checklistReview.session.run) return;
@@ -1576,8 +1611,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           {currentList !== 'Home' && (
             <div className="title-row desktop-list-back">
               <button type="button" className={windowsDesktop ? 'text-button desktop-back' : 'text-button'}
-                onClick={() => page.kind === 'list' && leaveList(page, 'Home')}>
-                <ArrowLeft aria-hidden size="1em" /> {fromReview ? 'Weekly Review' : windowsDesktop ? 'Back to Home' : 'Home'}
+                onClick={() => page.kind === 'list' && (windowsDesktop ? navigate(list('Home')) : leaveList(page, 'Home'))}>
+                <ArrowLeft aria-hidden size="1em" /> {windowsDesktop ? 'Back to Home' : fromReview ? 'Weekly Review' : 'Home'}
               </button>
               {!windowsDesktop && settingsButton}
             </div>
@@ -1601,6 +1636,11 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         </header>
       )}
       {error && page.kind !== 'editor' && <p className="error" role="alert">{error}</p>}
+      {windowsDesktop && stepReview && !desktopReview && !desktopEditor && <button type="button" className="text-button"
+        onClick={() => {
+          setDesktopReviewCollapsed(false);
+          if (narrowDesktop) navigate(stepReview);
+        }}><ClipboardCheck aria-hidden size="1em" /> Back to Weekly Review</button>}
       {reviewChoice && <OpenWeeklyReviewDialog choice={reviewChoice} busy={reviewBusy}
         onCancel={() => setReviewChoice(undefined)}
         onSelect={(fresh) => void launchReview(reviewChoice.back, undefined, reviewChoice, fresh)} />}
@@ -1664,14 +1704,14 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         navigate({ kind: 'share', from: currentList, draft: unfiled[0] });
       }}>Open shared item{unfiled.length > 1 ? ` (${unfiled.length})` : ''}</button>}
 
-      {page.kind === 'checklists' && checklists && <ChecklistsScreen files={checklists} footer={checklistsFooter}
-        backLabel={page.back ? 'Weekly Review' : 'Home'}
-        reviewAction={windowsDesktop && !page.back && <div className="weekly-review-entry">
-          <button type="button" className="text-button" disabled={reviewBusy} onClick={() => void launchReview(page)}>
-            <ClipboardCheck aria-hidden size="1.1em" /> {reviewActive ? 'Continue Weekly Review' : 'Start Weekly Review'}
-          </button>
-        </div>}
-        onOpen={(path, notice) => navigate({ kind: 'checklist', path, notice, back: page })} onBack={() => navigate(page.back ?? list('Home'))} />}
+      {shownChecklists && checklists && <ChecklistsScreen files={checklists} footer={checklistsFooter}
+        backLabel={shownChecklists.back ? 'Weekly Review' : 'Home'}
+        reviewProgress={reviewActive ? reviewProgress : undefined}
+        reviewAction={windowsDesktop && !shownChecklists.back && <button type="button" className="text-button desktop-secondary-button"
+          disabled={reviewBusy || !!desktopReview} onClick={() => void launchReview(shownChecklists)}>
+          <ClipboardCheck aria-hidden size="1.1em" /> {reviewActive ? 'Continue Weekly Review' : 'Start Weekly Review'}
+        </button>}
+        onOpen={(path, notice) => navigate({ kind: 'checklist', path, notice, back: shownChecklists })} onBack={() => navigate(shownChecklists.back ?? list('Home'))} />}
       {!desktopReview && checklistBody}
       {shownSearch && <SearchScreen records={records} matchRecords={matchRecords} filters={searchFilters} onChange={setSearchFilters}
         source={searchSource} onSource={setSearchSource} explainAvailability={explainAvailability}
@@ -1927,6 +1967,11 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           navigate(list('projects.txt'));
         }}><span className="list-name"><Folder aria-hidden size="1.1em" />Projects</span>
           <span className="desktop-overview-status desktop-needs-step">{homeProjectCount} {homeProjectCount === 1 ? 'needs' : 'need'} a next step <ChevronRight aria-hidden size="1em" /></span></button>}
+        {checklists && <button type="button" className="list-link" data-home-list="weekly-review"
+          disabled={reviewBusy || !!desktopReview} onClick={() => void launchReview(list('Home'), dueReview)}>
+          <span className="list-name"><ClipboardCheck aria-hidden size="1.1em" />Weekly Review</span>
+          <span className="desktop-overview-status">{reviewActive ? 'Continue' : dueReview ? 'Due today' : 'Start'} <ChevronRight aria-hidden size="1em" /></span>
+        </button>}
         {homeFollowUpCount > 0 && <button type="button" className="list-link"
           onClick={() => navigate({ ...list('waitingfor.txt'), subset: 'follow-ups' })}>
           <span className="list-name"><Hourglass aria-hidden size="1.1em" />Waiting For</span>
@@ -2092,7 +2137,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       {currentList === 'inbox.txt' && windowsDesktop && isTauri() && attachments &&
         <div className="desktop-import-row"><DesktopImport onImport={importDesktopFiles} /></div>}
       </div>
-      {(page.kind === 'checklists' || (page.kind === 'checklist' && !desktopReview) || page.kind === 'weeklyReview') && checklists &&
+      {(shownChecklists || (page.kind === 'checklist' && !desktopReview) || page.kind === 'weeklyReview') && checklists &&
         <footer className="page-footer capture-dock" ref={setChecklistsFooter} />}
       {(currentList && (!windowsDesktop || undoNotice) || page.kind === 'editor' && !desktopEditor || page.kind === 'capture' || !windowsDesktop && page.kind === 'views' && page.editing || page.kind === 'project' && undoNotice) && (
         <footer className={`page-footer${currentList ? ' capture-dock' : ''}`}>
@@ -2147,7 +2192,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     <ActiveProjectsContext.Provider value={activeProjects}>
     <PendingTransfersContext.Provider value={transferRows}>
     <RecordDiagnosticsContext.Provider value={reviewProblems}>
-    {windowsDesktop ? <DesktopFrame
+    {windowsDesktop ? <DesktopFrame narrow={narrowDesktop}
       lists={[
         { label: 'Home', icon: House, current: currentList === 'Home', open: () => navigate(list('Home')) },
         ...(['inbox.txt', 'Next Actions', 'projects.txt'] as const).map((destination) => ({ label: listTitle(destination),
@@ -2188,7 +2233,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         }
       } }}
       calendar={desktopSettingsOpen ? undefined : { open: calendarPaneOpen && !shownCalendar, mainOpen: !!shownCalendar,
-        toggle: () => setCalendarPaneOpen((open) => !open), openInMain: () => navigate({ kind: 'calendarShortcut', back: page }),
+        toggle: () => setCalendarPaneOpen((open) => !open),
+        toggleMain: () => navigate(shownCalendar ? shownCalendar.back ?? list('Home') : { kind: 'calendarShortcut', back: page }),
         body: <DesktopToday acceptsTask={canMoveToCalendar} onOpenDay={(date, connectOnOpen) => {
           if (page.kind !== 'calendarShortcut') navigate({ kind: 'calendarShortcut', back: page, connectOnOpen, range: { mode: 'day', date } });
         }} /> }}

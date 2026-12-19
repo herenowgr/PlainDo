@@ -159,6 +159,9 @@ export function Help({ storage, onBack }: { storage?: StorageProvider; onBack: (
         </>}
       </Topic>
       <Topic title="Weekly Review">
+        <p>On Windows, open <b>Weekly Review</b> from Home or Checklists. At desktop width the review stays beside
+          the workspace, including when you open Calendar. If you close the guide, use <b>Back to Weekly Review</b> on
+          the current step’s destination to reopen it.</p>
         <p>Tap <b>Start Weekly Review</b> below <b>Lists</b> on Home. Tap a step to open its list, calendar or editor.
           Use Back to return to the step, then check it off. <b>Continue Weekly Review</b> keeps your checks and returns to the
           last step you opened on this device, even after restarting the app.</p>

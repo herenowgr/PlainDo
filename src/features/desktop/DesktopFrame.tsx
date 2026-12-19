@@ -24,7 +24,19 @@ function NavButton({ label, icon: Icon, current, disabled, count, open, dropList
   </button>;
 }
 
-export function DesktopFrame({ lists, listGroup, contexts, settings, help, views, calendar, editor, review, children }: {
+export function useNarrowDesktop() {
+  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 760px)').matches);
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 760px)');
+    const change = () => setNarrow(media.matches);
+    media.addEventListener('change', change);
+    return () => media.removeEventListener('change', change);
+  }, []);
+  return narrow;
+}
+
+export function DesktopFrame({ narrow, lists, listGroup, contexts, settings, help, views, calendar, editor, review, children }: {
+  narrow: boolean;
   lists: DesktopDestination[];
   contexts?: DesktopDestination[];
   listGroup?: DesktopDestination[];
@@ -33,17 +45,14 @@ export function DesktopFrame({ lists, listGroup, contexts, settings, help, views
   settings?: DesktopDestination;
   help?: DesktopDestination;
   views?: { active: boolean; disabled?: boolean; toggle: () => void };
-  calendar?: { open: boolean; mainOpen: boolean; toggle: () => void; openInMain: () => void; body: ReactNode };
+  calendar?: { open: boolean; mainOpen: boolean; toggle: () => void; toggleMain: () => void; body: ReactNode };
   children: ReactNode;
 }) {
-  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 760px)').matches);
-  useEffect(() => {
-    const media = window.matchMedia('(max-width: 760px)');
-    const change = () => setNarrow(media.matches);
-    media.addEventListener('change', change);
-    return () => media.removeEventListener('change', change);
-  }, []);
+  const calendarInWorkspace = narrow || !!review;
   const showCalendar = !narrow && !editor && !review && !!calendar?.open;
+  const calendarAction = calendarInWorkspace
+    ? calendar?.mainOpen ? 'Back to previous view' : 'Open calendars'
+    : showCalendar ? 'Hide calendar pane' : 'Show calendar pane';
   return <div className="desktop-frame">
     <header className="desktop-bar">
       <span>PlainDo</span>
@@ -53,11 +62,10 @@ export function DesktopFrame({ lists, listGroup, contexts, settings, help, views
           aria-pressed={views.active} disabled={views.disabled} onClick={views.toggle}>
           <Eye aria-hidden size="1.15em" />
         </button>}
-        {calendar && !(narrow && calendar.mainOpen) && <button type="button" className="desktop-icon-button"
-          aria-label={narrow ? 'Open calendars' : showCalendar ? 'Hide calendar pane' : 'Show calendar pane'}
-          title={narrow ? 'Open calendars' : showCalendar ? 'Hide calendar pane' : 'Show calendar pane'}
-          aria-expanded={narrow ? undefined : showCalendar} aria-controls={narrow ? undefined : 'desktop-calendar'}
-          onClick={narrow ? calendar.openInMain : calendar.toggle}>
+        {calendar && (!calendar.mainOpen || review) && <button type="button" className="desktop-icon-button"
+          aria-label={calendarAction} title={calendarAction}
+          aria-expanded={calendarInWorkspace ? undefined : showCalendar} aria-controls={calendarInWorkspace ? undefined : 'desktop-calendar'}
+          onClick={calendarInWorkspace ? calendar.toggleMain : calendar.toggle}>
           <CalendarDays aria-hidden size="1.15em" />
         </button>}
       </div>

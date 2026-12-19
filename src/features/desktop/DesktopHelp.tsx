@@ -18,7 +18,7 @@ const topics = [
   ['Search and My Views', 'Enter a term and select Search to find records and events in visible calendars. Results are grouped by source. To reuse Next Actions filters, apply them and choose Save view. Use Pin to Home to see that view in the Home overview.'],
   ['Event reminders', 'In More details → Reminders, set up to three reminder times for an event. Custom takes a number and a unit in minutes, hours or days. The calendar stores these times with the event.'],
   ['Repeating events', 'In More details → Repeat, choose weekly weekdays or a monthly pattern. Use Ends to stop on a date or after a number of events.'],
-  ['Weekly Review', 'Open GTD Lists → Checklists and choose Start Weekly Review. Continue Weekly Review keeps your checkmarks and returns you to the last step you opened. Start a new review clears the existing checkmarks after confirmation.'],
+  ['Weekly Review', 'Open Weekly Review from Home or GTD Lists → Checklists. Continue keeps your checkmarks and returns you to the last step you opened. While the guide is beside the workspace, the Calendar button opens Calendars without closing the guide. Back to Weekly Review appears on the active step’s destination while the guide is closed.'],
 ] as const;
 
 export function DesktopHelp({ onBack }: { onBack: () => void }) {
