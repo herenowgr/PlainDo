@@ -299,8 +299,15 @@ function FolderSetup({ store, journal, replace = false, source, initialError, on
   const [confirmation, setConfirmation] = useState<{ account: DavAccount; inspection: Inspection; plan: Plan }>();
   const [pickedCurrent, setPickedCurrent] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const cancelledPickerTrigger = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => heading.current?.focus(), [confirmation]);
+  useEffect(() => {
+    if (busy) return;
+    const trigger = cancelledPickerTrigger.current;
+    cancelledPickerTrigger.current = null;
+    trigger?.focus();
+  }, [busy]);
   useEffect(() => {
     window.plainDoBack = () => {
       if (busy) return true;
@@ -326,12 +333,15 @@ function FolderSetup({ store, journal, replace = false, source, initialError, on
     onConnect(next, saved);
   }
 
-  async function choose() {
+  async function choose(trigger?: HTMLButtonElement) {
     setBusy(true);
     setError('');
     try {
       const picked = await pickFolder();
-      if (!picked) return;
+      if (!picked) {
+        cancelledPickerTrigger.current = trigger ?? null;
+        return;
+      }
       if (wizard) {
         setConfirmation(undefined);
         const same = !!wizard.account && sameAccount(wizard.account, plainAccount(picked));
@@ -384,13 +394,13 @@ function FolderSetup({ store, journal, replace = false, source, initialError, on
       {error && <p className="error" role="alert">{error}</p>}
       {selected && <div className="desktop-setup-folder">
         <span className="list-name"><Folder aria-hidden size={18} /><span title={selected.endpoint}>{selected.endpoint}</span></span>
-        <button type="button" className="text-button" disabled={busy} onClick={() => void choose()}>Change</button>
+        <button type="button" className="text-button" disabled={busy} onClick={(event) => void choose(event.currentTarget)}>Change</button>
       </div>}
       {missing.length > 0 && <details><summary>{missing.length === 1 ? '1 missing list file' : `${missing.length} missing list files`}</summary>
         <ul>{missing.map((file) => <li key={file}><code>{file}</code></li>)}</ul></details>}
       <footer className="desktop-setup-actions" aria-busy={busy}>
         {onCancel && <button type="button" className="text-button" disabled={busy} onClick={onCancel}>Cancel</button>}
-        <button type="button" className="primary" disabled={busy} onClick={confirmation ? () => void confirm() : current ? wizard.keep : () => void choose()}>
+        <button type="button" className="primary" disabled={busy} onClick={confirmation ? () => void confirm() : current ? wizard.keep : (event) => void choose(event.currentTarget)}>
           {busy ? 'Opening folder…' : !selected ? 'Choose folder' : missing.length ? 'Create missing files and continue' : 'Continue'}
         </button>
       </footer>
@@ -1052,7 +1062,8 @@ function SyncPanel({ provider, journal, surface, connected, openingConnection, s
       <div className="sync-row">
         <span role="status">{status}{pending > 0 && ` · ${pending} pending`}</span>
         {connected && !needsCredentials
-          ? !busy && <button className="text-button" type="button" onClick={() => run.current()}>{syncLabel}</button>
+          ? !busy && <button className={windowsDesktop && folder && surface === 'settings' ? 'text-button desktop-secondary-button' : 'text-button'}
+            type="button" onClick={() => run.current()}>{syncLabel}</button>
           : reconnect && <button className="text-button" type="button" onClick={connect}>{reconnectLabel}</button>}
       </div>
       {(problem || initialError) && <p className="error" role="alert">{problem || initialError}</p>}
