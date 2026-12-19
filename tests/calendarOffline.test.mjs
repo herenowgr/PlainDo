@@ -491,7 +491,7 @@ test('CalDAV deltas page, multiget only changed events, and commit their token w
   const token = (id) => `<d:sync-token>urn:sync:${id}</d:sync-token>`;
   const requests = [];
   let server = 'initial';
-  let failMultiget = false;
+  let multigetFailure;
   const transport = async (request) => {
     const body = request.body ?? '';
     requests.push(body);
@@ -511,7 +511,7 @@ test('CalDAV deltas page, multiget only changed events, and commit their token w
     assert.ok(body.includes('calendar-multiget'));
     assert.equal(request.reportDepth, 'omit');
     assert.ok(body.includes('/personal/a.ics') && body.includes('/personal/c.ics') && !body.includes('/personal/b.ics'));
-    return failMultiget ? { status: 503 } : { status: 207, text: root(event(a, 'new') + event(c, 'c')) };
+    return multigetFailure ?? { status: 207, text: root(event(a, 'new') + event(c, 'c')) };
   };
   const sync = () => syncCalendarCache(f.store, profile, transport, fetchCalendarEvents, calendarVersion,
     undefined, () => false, undefined, undefined, undefined, fetchCalendarChanges);
@@ -524,10 +524,15 @@ test('CalDAV deltas page, multiget only changed events, and commit their token w
 
   const before = await f.store.read();
   server = 'changed';
-  failMultiget = true;
+  multigetFailure = { status: 503 };
   assert.match((await sync()).join(), /HTTP 503/, JSON.stringify({ requests, versions: before.versions }));
   assert.deepEqual(await f.store.read(), before);
-  failMultiget = false;
+
+  multigetFailure = { status: 429, headers: new Headers({ 'Retry-After': '60' }) };
+  assert.match((await sync()).join(), /HTTP 429/);
+  assert.deepEqual(await f.store.read(), before);
+
+  multigetFailure = undefined;
   assert.deepEqual(await sync(), []);
   const after = await f.store.read();
   assert.match(after.versions[personal], /urn:sync:3/);
