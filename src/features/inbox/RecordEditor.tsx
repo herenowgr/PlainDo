@@ -20,6 +20,7 @@ import { isSavedContext } from '../../core/models/contexts.ts';
 import { parseRecord } from '../../core/parser/parseDocument.ts';
 import { energyLevels, isEnergyContext } from '../../core/rules/energy.ts';
 import type { EnergyContext } from '../../core/rules/energy.ts';
+import { horizonLevel } from '../../core/rules/relationships.ts';
 import { RelationshipFields } from './RelationshipFields.tsx';
 import { RepeatField } from './RepeatField.tsx';
 import { AttachmentEditorControls, AttachmentsContext } from './Attachments.tsx';
@@ -137,8 +138,17 @@ export function RecordEditor({
     mergePrerequisiteFields(raw ?? original) !== undefined;
   const incompatible = moving ? incompatibleFields(candidate, destination) : [];
   const originalContexts = initialRecord?.contexts ?? (initialContext ? [initialContext] : []);
-  const projects = new Set(records.filter(({ file, record }) => file === 'projects.txt' && record.status === 'open' && record.projects[0])
-    .map(({ record }) => record.projects[0]));
+  const projectOwners = new Map<string, string[]>();
+  const projects = new Set<string>();
+  for (const { file, record } of records) {
+    const [tag] = record.projects;
+    if (file !== 'projects.txt' || record.status !== 'open' || !tag) continue;
+    projects.add(tag);
+    if (record.projects.length !== 1) continue;
+    const titles = projectOwners.get(tag);
+    if (titles) titles.push(record.description || `+${tag}`);
+    else projectOwners.set(tag, [record.description || `+${tag}`]);
+  }
   const heading = useRef<HTMLHeadingElement>(null);
   const calendarLossHeading = useRef<HTMLHeadingElement>(null);
   const hasCalendarFieldLoss = calendarFieldLoss.length > 0;
@@ -187,11 +197,11 @@ export function RecordEditor({
       setFieldError(undefined);
       const next = raw ?? line();
       if (initialProject) {
-        const tags = parseRecord(next, destination)?.projects ?? [];
+        const tags = parseRecord(next)?.projects ?? [];
         if (tags.length !== 1 || tags[0] !== initialProject) {
           throw new Error(`Keep +${initialProject} as the only project tag for this item.`);
         }
-        if (!projects.has(initialProject)) throw new Error('This project is no longer available.');
+        if (projectOwners.get(initialProject)?.length !== 1) throw new Error('This project is no longer available.');
       }
       const confirmedCalendarFields = new FormData(event.currentTarget).getAll('calendar-field-loss').length === calendarFieldLoss.length;
       if (!confirmedCalendarFields) throw new Error('Confirm each calendar field that will be left behind.');
@@ -215,7 +225,7 @@ export function RecordEditor({
 
   function reviewDraft() {
     if (description !== initialRecord?.description || Object.keys(fields).length || energy !== undefined || changedExternalLinks ||
-      links.parent !== undefined || links.after !== undefined || staged.length || Object.keys(newProjects).length) {
+      links.parent !== undefined || links.after !== undefined || links.area !== undefined || staged.length || Object.keys(newProjects).length) {
       return line();
     }
     return original;
@@ -243,7 +253,7 @@ export function RecordEditor({
       return;
     }
     if ((raw !== undefined && raw !== plainTextStart.current) || Object.keys(fields).length || energy !== undefined || changedExternalLinks ||
-        links.parent !== undefined || links.after !== undefined || staged.length || Object.keys(newProjects).length) {
+        links.parent !== undefined || links.after !== undefined || links.area !== undefined || staged.length || Object.keys(newProjects).length) {
       setConfirmDiscard(true);
     } else onCancel(description);
   }
@@ -298,7 +308,7 @@ export function RecordEditor({
       if (projects.has(tag) || Object.hasOwn(newProjects, tag)) throw new Error('That project tag is already in use.');
       const project = draftRecordLine('', projectDescription, { projects: tag }, today, 'projects.txt');
       setNewProjects((previous) => ({ ...previous, [tag]: project }));
-      if (!projectTags.includes(tag)) updateTags('projects', [...projectTags, tag]);
+      if (!projectTags.includes(tag)) updateTags('projects', isAction ? [tag] : [...projectTags, tag]);
     } else {
       const context = name.trim().replace(/^@/u, '');
       if (isEnergyContext(context)) throw new Error('Choose an energy level in Energy required.');
@@ -314,6 +324,31 @@ export function RecordEditor({
       <span className="editor-picker-label" data-desktop-field="projects">Project</span>
       <span>+{initialProject}</span>
     </p>;
+    if (field === 'projects' && isAction) {
+      const options = [...projectOwners].filter(([, titles]) => titles.length === 1)
+        .map(([tag, titles]) => ({ tag, title: titles[0] }));
+      for (const [tag, line] of Object.entries(newProjects)) {
+        options.push({ tag, title: parseRecord(line, 'projects.txt')?.description || `+${tag}` });
+      }
+      options.sort((left, right) => left.tag.localeCompare(right.tag));
+      const [tag, ...otherTags] = projectTags;
+      const unresolved = !!tag && (otherTags.length > 0 || !options.some((option) => option.tag === tag));
+      const selected = unresolved ? 'unresolved' : tag ? `+${tag}` : '';
+      return <div className="editor-contexts" {...fieldProps('projects')} tabIndex={-1}>
+        <label><span className="editor-picker-label" data-desktop-field={tag ? 'projects' : undefined}>Project</span>
+          <Select label="Project" value={selected} onChange={(value) => {
+            if (value === 'new') setTagEditor('project');
+            else updateTags('projects', value ? [value.slice(1)] : []);
+          }}>
+            <option value="">None</option>
+            {unresolved && <option value="unresolved">{`Unresolved project: ${projectTags.map((entry) => '+' + entry).join(', ')}`}</option>}
+            {options.map(({ tag, title }) => <option value={`+${tag}`} key={tag}>{title}</option>)}
+            <option value="new">New project</option>
+          </Select>
+        </label>
+        {fieldMessage('projects')}
+      </div>;
+    }
     if (field === 'projects' && destination !== 'projects.txt') {
       const available = [...new Set([...projects, ...Object.keys(newProjects)])]
         .filter((tag) => !projectTags.includes(tag)).sort((a, b) => a.localeCompare(b));
@@ -513,10 +548,11 @@ export function RecordEditor({
             <summary>More details</summary>
             <div className="editor">
               {optionalFields.filter((field) => !windowsDesktop || field !== 'file').map((field) => <Fragment key={field}>{renderField(field)}</Fragment>)}
-              {(destination === 'todo.txt' || destination === 'projects.txt') && (
+              {(destination === 'todo.txt' || destination === 'projects.txt' || destination === 'horizons.txt') && (
                 <RelationshipFields records={records} item={item} destination={destination} links={links}
+                  horizon={fields.h ?? (item ? String(horizonLevel(item) ?? '') : getValue('h'))}
                   control={fieldProps} error={fieldMessage} onChange={(next) => {
-                    if (fieldError?.field === 'parent' || fieldError?.field === 'after') setFieldError(undefined);
+                    if (fieldError?.field === 'parent' || fieldError?.field === 'after' || fieldError?.field === 'area') setFieldError(undefined);
                     setLinks(next);
                   }} />
               )}
@@ -528,7 +564,7 @@ export function RecordEditor({
                   </ul>
                 </section>
               )}
-              {links.parent === undefined && links.after === undefined ? (
+              {links.parent === undefined && links.after === undefined && links.area === undefined ? (
                 <button type="button" className="text-button" onClick={openPlainText}>Edit as plain text</button>
               ) : (
                 <button type="button" className="text-button" onClick={() => setLinks({})}>Reset relationship changes</button>

@@ -154,6 +154,8 @@ On first launch PlainDo asks where to keep your lists. You can switch later in *
 - **Record diagnostics.** When a list row says **Record details need review**, open the item to see the issue and the original GTD.txt line. Choose **Edit original line** and save to apply a correction. **Merge prerequisite fields** can combine several valid fields into one while keeping all prerequisites. **Due date is before the start date** is a separate note. The action follows the usual availability rules.
 - **Invalid creation or closure dates.** The list row shows the value from the GTD.txt file and identifies the affected date.
 - **Conflicting IDs.** Diagnostics show the IDs involved and the file and line of related records. For a closed item, expand **Record details need review** in the list.
+- **Horizon links.** In an editor’s **More details**, choose **Area** for a project or **Parent horizon** for a horizon.
+- **Project membership.** An action can link to one project and a Waiting For item can link to several. Imported tags stay in the file until explicitly changed.
 - **Web links.** Open saved URLs from Actions, Projects and Reference, or edit them in **More details → URLs**.
 - **External locations.** In an Action, Project or Reference item on Windows, use **Files and checklists → Link a file or folder** to keep a target in its existing location or attach a copy to the collection. Android displays stored external paths.
 - **Windows Help.** Open the full PlainDo guide in your browser or choose **Try Quick Capture** to open the Inbox capture window from Help. Help and Settings show the active Quick Capture shortcut.

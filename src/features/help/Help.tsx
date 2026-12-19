@@ -80,8 +80,9 @@ export function Help({ storage, onBack }: { storage?: StorageProvider; onBack: (
           that must be completed first.</p>
       </Topic>
       <Topic title="Projects">
-        <p>A project is an outcome you want, with a tag such as <code>+kitchen</code>. Link an action to a project
-          with the <b>Projects</b> field.</p>
+        <p>A project is an outcome you want, with a tag such as <code>+kitchen</code>. An action can use the <b>Project</b> field
+          to select one project. A Waiting For item can link to several projects.</p>
+        <p>To link a project to an Area of Focus, open its editor and choose <b>More details → Area</b>.</p>
         <p>In <b>Projects</b>, tap <b>Without next action or waiting item</b> to see active projects with neither an
           available action nor an open Waiting For item. An action scheduled for later is available when its start date arrives
           and its prerequisites are met.</p>
@@ -102,6 +103,8 @@ export function Help({ storage, onBack }: { storage?: StorageProvider; onBack: (
         <p>On Windows, <b>Link external file</b> and <b>Link external folder</b> keep a target in its existing location.
           Android shows the stored path.</p>
         <p><b>Horizons:</b> statements grouped from Areas of Focus (2) to Purpose &amp; Principles (5).</p>
+        <p>In the Horizon editor, <b>More details → Parent horizon</b> links the record to a higher level.</p>
+        <p>A parent or area link with an invalid ID appears with a warning and stays inactive until you fix or remove the link.</p>
         <p><b>Archive:</b> completed and cancelled items, with their dates and priority when available. <b>Restore</b> returns an item to its list and names the destination.</p>
       </Topic>
       <Topic title="Dates and repeats">

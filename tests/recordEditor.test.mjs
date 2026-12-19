@@ -6,8 +6,51 @@ import {
 } from '../src/application/recordEditor.ts';
 import { emptyCollection, readRecords } from '../src/core/models/collection.ts';
 import { attachmentPath } from '../src/core/models/attachments.ts';
+import { horizonLinks, metadataValues } from '../src/core/rules/relationships.ts';
+import { closeRecord, restoreRecord } from '../src/application/recordLifecycle.ts';
 
 const today = '2026-12-11';
+
+test('links a new project to an Area and preserves or clears its link through explicit lifecycle choices', () => {
+  const base = {
+    ...emptyCollection(),
+    'horizons.txt': 'Area of focus h:2\r\nSeparate purpose h:5 id:h5\n',
+    'todo.txt': 'Related action +project\n',
+  };
+  const area = readRecords(base).find(({ file }) => file === 'horizons.txt');
+  const linked = saveRecord(base, { destination: 'projects.txt', raw: 'Outcome +project', links: { area } });
+  const find = (collection, name) => readRecords(collection).find(({ record }) => record.description === name);
+  const project = find(linked, 'Outcome');
+  const areaId = metadataValues(find(linked, 'Area of focus'), 'id')[0];
+  assert.match(areaId, /^h\d+$/u);
+  assert.equal(horizonLinks(readRecords(linked), project).area.record.description, 'Area of focus');
+
+  const changedLevel = saveRecord(linked, {
+    source: find(linked, 'Area of focus'), destination: 'horizons.txt', raw: `Area of focus h:3 id:${areaId}`,
+  });
+  assert.equal(changedLevel['projects.txt'], linked['projects.txt']);
+  assert.equal(horizonLinks(readRecords(changedLevel), find(changedLevel, 'Outcome')).area, undefined);
+  const restoredLevel = saveRecord(changedLevel, {
+    source: find(changedLevel, 'Area of focus'), destination: 'horizons.txt', raw: `Area of focus h:2 id:${areaId}`,
+  });
+  assert.equal(horizonLinks(readRecords(restoredLevel), find(restoredLevel, 'Outcome')).area.record.description, 'Area of focus');
+
+  assert.throws(() => saveRecord(linked, {
+    source: project, destination: 'somedaymaybe.txt', raw: project.raw,
+  }), /Confirm removal/u);
+  const deferred = saveRecord(linked, {
+    source: project, destination: 'somedaymaybe.txt', raw: project.raw, removeIncompatible: true,
+  });
+  assert.deepEqual(metadataValues(find(deferred, 'Outcome'), 'area'), []);
+  assert.equal(deferred['todo.txt'], linked['todo.txt']);
+  assert.equal(deferred['horizons.txt'], linked['horizons.txt']);
+
+  const archived = closeRecord(linked, project, { date: today, outcome: 'completed' });
+  assert.deepEqual(metadataValues(find(archived, 'Outcome'), 'area'), [areaId]);
+  const restored = restoreRecord(archived, find(archived, 'Outcome'));
+  assert.equal(horizonLinks(readRecords(restored), find(restored, 'Outcome')).area.record.description, 'Area of focus');
+  assert.equal(restored['horizons.txt'], linked['horizons.txt']);
+});
 
 test('deferring a project keeps its identity and linked records without closing it', () => {
   const project = '2026-12-11 Renovate kitchen +kitchen id:k1 after:upstream custom:keep';
