@@ -100,6 +100,8 @@ import type { DesktopViewIcon } from '../desktop/DesktopViewEditor.tsx';
 import { readAppearance } from '../../design/appearance.ts';
 import { DesktopCalendarMove, DesktopMove } from '../desktop/DesktopMove.tsx';
 import { attachmentPath } from '../../core/models/attachments.ts';
+import { checkCollection } from '../../sync/webdav/importCheck.ts';
+import { CollectionDiagnostics } from '../webdav/CollectionDiagnostics.tsx';
 import './preview.css';
 import './views.css';
 import './attachments.css';
@@ -142,7 +144,7 @@ type Page =
   | { kind: 'moveToCalendar'; from: ListPage; item: LocatedRecord; fromProject?: string; draft?: string; date?: string; time?: string }
   | { kind: 'chooseCalendarList'; event: CalendarOccurrence; copy: boolean; returnTo?: QueryPage | CalendarPage }
   | { kind: 'editor'; from: ListPage; item?: LocatedRecord; destination: EditableFile; draft?: string;
-      fromProject?: string; initialProject?: string; initialContext?: string; openDetails?: boolean; chooseDestination?: boolean; focusField?: string; parent?: LocatedRecord; returnTo?: QueryPage | ReviewPage | CalendarPage | ListScreen;
+      fromProject?: string; initialProject?: string; initialContext?: string; openDetails?: boolean; startInPlainText?: boolean; chooseDestination?: boolean; focusField?: string; parent?: LocatedRecord; returnTo?: QueryPage | ReviewPage | CalendarPage | ListScreen;
       calendarTransfer?: { event: CalendarOccurrence; id: string; copy: boolean };
       shared?: { draft: SharedDraft; raw: string; uploads: AttachmentUpload[] } };
 type ReviewPage = Extract<Page, { kind: 'checklist' }> & { session: ReviewSession };
@@ -336,6 +338,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   const weeklySettings = reviewSettings(weeklyRow);
   // BF-06: records in a calendar transfer stay visible with a label, and are locked until it finishes.
   const records = allRecords;
+  const collectionProblems = useMemo(() => checkCollection(state.collection), [state.collection]);
   const transferRows = useMemo(() => new Map((transfers ?? []).map((item) =>
     [transferKey(item.record), item.direction] as const)), [transfers]);
   const inTransfer = (row: Pick<LocatedRecord, 'file' | 'raw'>) => transferRows.has(transferKey(row));
@@ -1421,6 +1424,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           initialProject={page.initialProject}
           initialContext={page.initialContext}
           focusField={page.focusField}
+          startInPlainText={page.startInPlainText}
           desktopMoveItem={windowsDesktop && page.item && page.item.file === page.destination ? (description, toCalendar) => {
             const item = page.item!;
             if (toCalendar) {
@@ -1524,6 +1528,15 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       </header>}
       {syncPanel?.(journal, receive, currentList === 'Home' ? 'home' : currentList ? 'list' :
         page.kind === 'views' ? 'views' : page.kind === 'settings' && (!windowsDesktop || page.section === 'Storage') ? 'settings' : null)}
+      {storage === 'webdav' && page.kind === 'list' && page.name === 'Home' && <CollectionDiagnostics problems={collectionProblems} action={({ file, line, text }) => {
+        const row = records.find((item) => item.file === file && item.line === (line ?? 0) - 1 && item.raw === text);
+        const destination = row?.file;
+        if (!row || !destination || destination === 'done.txt' || row.record.status !== 'open') return <p>Edit this line in the source file, then refresh.</p>;
+        return <button type="button" className="text-button" aria-label={`Review ${file}, line ${line}`} onClick={() => {
+          if (inTransfer(row)) { setError(transferLock); return; }
+          navigate({ kind: 'editor', from: 'Home', item: row, destination, startInPlainText: true });
+        }}>Review line</button>;
+      }} />}
       {page.kind === 'settings' && windowsDesktop && (page.section === 'Calendar' ? calendarSettings
         : page.section === 'Contexts' ? <ContextSettings entries={contexts} onChange={saveContext} onAdd={(name) => saveContext(null, name)} />
           : page.section === 'Appearance' ? <AppearanceSettings desktop />

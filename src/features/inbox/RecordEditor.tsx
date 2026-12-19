@@ -46,7 +46,7 @@ const fieldLabels: Record<Field, string> = {
 const mainFields = new Set<Field>(['projects', 'contexts', 'priority', 'due', 'who', 'h']);
 
 export function RecordEditor({
-  formId, destination, item, draft, seedRaw, initialUploads, today, records, savedContexts, initialProject, initialContext, openDetails, changeDestination, destinationOptions, focusField, desktopMoveItem, desktopCalendarWritable, parent, subtasks, calendarTransfer = false, calendarCopy = false, calendarOccurrence = false, calendarDueDate, calendarFieldLoss = [], canGoBack, onCancel, onError, onSave,
+  formId, destination, item, draft, seedRaw, initialUploads, today, records, savedContexts, initialProject, initialContext, openDetails, startInPlainText, changeDestination, destinationOptions, focusField, desktopMoveItem, desktopCalendarWritable, parent, subtasks, calendarTransfer = false, calendarCopy = false, calendarOccurrence = false, calendarDueDate, calendarFieldLoss = [], canGoBack, onCancel, onError, onSave,
 }: {
   formId: string;
   destination: EditableFile;
@@ -60,6 +60,7 @@ export function RecordEditor({
   initialProject?: string;
   initialContext?: string;
   openDetails?: boolean;
+  startInPlainText?: boolean;
   focusField?: string;
   desktopMoveItem?: (description: string, calendar: boolean) => void;
   desktopCalendarWritable?: boolean;
@@ -84,8 +85,8 @@ export function RecordEditor({
   const [fields, setFields] = useState<Fields>({});
   const [energy, setEnergy] = useState<EnergyContext | ''>();
   const [links, setLinks] = useState<RelationshipDraft>(parent ? { parent } : {});
-  const [raw, setRaw] = useState<string>();
-  const plainTextStart = useRef<string>(undefined);
+  const [raw, setRaw] = useState<string | undefined>(startInPlainText ? original : undefined);
+  const plainTextStart = useRef<string>(startInPlainText ? original : undefined);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [removeIncompatible, setRemoveIncompatible] = useState(false);
   const [staged, setStaged] = useState<AttachmentUpload[]>(initialUploads ?? []);
@@ -138,8 +139,8 @@ export function RecordEditor({
       const details = target?.closest<HTMLDetailsElement>('details');
       if (details) details.open = true;
       target?.focus();
-    } else if (item) heading.current?.focus();
-  }, [item, focusField, formId]);
+    } else if (item && !startInPlainText) heading.current?.focus();
+  }, [item, focusField, formId, startInPlainText]);
 
   function getValue(field: Field) {
     if (field === 'projects' && initialProject) return initialProject;

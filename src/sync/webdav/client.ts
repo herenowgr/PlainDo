@@ -27,10 +27,16 @@ export function requireSuccess(response: DavResponse): void {
 }
 
 export async function fetchFile(transport: DavTransport, file: DavFile, known?: RemoteFile): Promise<RemoteFile | null> {
-  const response = await transport({ method: 'GET', file, etag: known?.etag });
+  let response: DavResponse;
+  try {
+    response = await transport({ method: 'GET', file, etag: known?.etag });
+    if (response.status !== 404 && !(known && response.status === 304)) requireSuccess(response);
+  } catch (reason) {
+    const detail = reason instanceof Error ? reason.message : 'The file could not be read.';
+    throw new DavError(`Could not read ${file}. ${detail}`, reason instanceof DavError ? reason.status : undefined);
+  }
   if (known && response.status === 304) return known;
   if (response.status === 404) return null;
-  requireSuccess(response);
   if (response.status !== 200) throw new DavError(`The server returned HTTP ${response.status} instead of the contents of ${file}.`, response.status);
   if (response.malformed) throw new UnreadableTextError(`${file} is not valid UTF-8 text.`);
   if (typeof response.text !== 'string') throw new DavError(`The server did not return valid text for ${file}.`);
@@ -55,7 +61,7 @@ export async function* readListFiles(transport: DavTransport, names: readonly Co
   }
 }
 
-export async function inspectCollection(transport: DavTransport) {
+export async function inspectCollection(transport: DavTransport, { allowRecordProblems = false } = {}) {
   const response = await transport({ method: 'PROPFIND' });
   requireSuccess(response);
   if (response.status !== 207 || !response.collection) throw new DavError('The selected URL is not a WebDAV collection.');
@@ -73,10 +79,14 @@ export async function inspectCollection(transport: DavTransport) {
   }
   const problems = checkCollection(Object.fromEntries(Object.entries(files).map(([file, { text }]) => [file, text])), unreadable);
   const errors = problems.filter(({ warning }) => !warning);
-  if (errors.length) {
-    // Nothing is imported or changed; the only write is the report next to the lists (User 0, 2026-12-12).
+  if (unreadable.length || (!allowRecordProblems && errors.length)) {
+    // A report may be written for a blocked import. The lists are never modified here.
     const where = [...new Set(errors.map(({ file }) => file))].join(', ');
     const saved = await saveImportReport(transport, importReport(problems));
+    if (allowRecordProblems) {
+      throw new DavError(`Could not read ${unreadable.join(', ')} as UTF-8. Save the affected files as UTF-8, then try this folder again.` +
+        (saved ? ` Details are in ${importReportPath} in the same folder.` : ''));
+    }
     throw new DavError(`PlainDo did not import this collection: ${errors.length === 1 ? 'one problem' : `${errors.length} problems`} in ${where}. ` +
       (saved ? `What to fix is listed in ${importReportPath} in the same folder. Fix the files, then choose the folder again.`
         : `The list of fixes could not be saved in the folder. Fix the files, then choose the folder again.`));

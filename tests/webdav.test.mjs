@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { captureInInbox, moveInboxAction } from '../src/application/inboxFlow.ts';
 import { changeContext, contextCatalog } from '../src/application/contextCatalog.ts';
+import { saveRecord } from '../src/application/recordEditor.ts';
 import { readRecords } from '../src/core/models/collection.ts';
 import { collectionFiles } from '../src/core/models/document.ts';
 import { summarizeTextChanges } from '../src/features/webdav/conflictChanges.ts';
 import { advanceJournal, decodeJournal, journalChange } from '../src/repository/localJournal.ts';
 import { fetchFile, initializeCollection, inspectCollection } from '../src/sync/webdav/client.ts';
 import { syncContexts } from '../src/sync/webdav/contexts.ts';
+import { checkCollection } from '../src/sync/webdav/importCheck.ts';
 import { mergeText } from '../src/sync/webdav/merge.ts';
 import { preserveEditorEndings, resolutionTarget, reviewConflict, saveConflictResolution } from '../src/sync/webdav/resolution.ts';
 import { openDavJournal, syncCollection } from '../src/sync/webdav/sync.ts';
@@ -1028,7 +1030,6 @@ test('BF-42: missing lists stop the sync before a pending change is sent, also w
 });
 
 test('first connection refuses a collection with errors and writes the report next to the lists', async () => {
-  const { checkCollection } = await import('../src/sync/webdav/importCheck.ts');
   const { server } = setup({
     'todo.txt': 'One id:a\nTwo id:a\nPay due:2026-02-30\nWait after:ghost\n',
   });
@@ -1055,7 +1056,30 @@ test('first connection refuses a collection with errors and writes the report ne
   assert.deepEqual(checkCollection({}, ['inbox.txt'])[0].file, 'inbox.txt');
 });
 
-test('first connection names a file that is not valid UTF-8', async () => {
+test('WebDAV opens readable records with diagnostics and preserves bytes until an explicit repair', async () => {
+  const first = '2026-02-30 Pay due:2026-02-30 id:t1';
+  const second = 'Leave this alone id:t1';
+  const original = `\uFEFF${first}\r\n${second}\n`;
+  const { server, store, sync } = setup({ 'todo.txt': original });
+  const inspection = await inspectCollection(server.transport, { allowRecordProblems: true });
+  assert.equal(inspection.warnings.filter(({ line }) => line === 1).length, 3);
+  assert.equal(inspection.warnings.filter(({ line }) => line === 2).length, 1);
+  const files = await initializeCollection(server.transport, inspection, false);
+  await openDavJournal(store, account, files);
+  assert.equal((await store.read()).snapshot.collection['todo.txt'], original);
+  assert.deepEqual(server.writes, []);
+
+  const updated = '2026-02-28 Pay due:2026-02-28 id:t2';
+  await save(store, (snapshot) => ({ ...snapshot, collection: saveRecord(snapshot.collection, {
+    destination: 'todo.txt', source: readRecords(snapshot.collection).find(({ raw }) => raw === first), raw: updated,
+  }) }));
+  await sync();
+  assert.equal(server.files['todo.txt'].text, `\uFEFF${updated}\r\n${second}\n`);
+  assert.deepEqual(server.writes, ['todo.txt']);
+  assert.deepEqual(checkCollection((await store.read()).snapshot.collection), []);
+});
+
+test('WebDAV import names a file that is not valid UTF-8 and does not treat it as missing', async () => {
   const { server } = setup();
   const reports = [];
   const transport = async (request) => {
@@ -1067,7 +1091,21 @@ test('first connection names a file that is not valid UTF-8', async () => {
     }
     return server.transport(request);
   };
-  await assert.rejects(() => inspectCollection(transport), /one problem in inbox\.txt/u);
+  await assert.rejects(() => inspectCollection(transport, { allowRecordProblems: true }), /Could not read inbox\.txt as UTF-8/u);
   assert.equal(reports[0].etag, '"r1"');
   assert.match(reports[0].body, /inbox\.txt\n  ERROR: The file is not valid UTF-8 text/u);
+});
+
+test('a failed WebDAV read names its list and retains the last confirmed snapshot until refresh succeeds', async () => {
+  const { store, server, sync, open } = setup({ 'todo.txt': 'Confirmed\n' });
+  await open();
+  server.write('todo.txt', 'Changed externally\n');
+  const transport = (request) => request.method === 'GET' && request.file === 'waitingfor.txt'
+    ? Promise.resolve({ status: 503 }) : server.transport(request);
+  await assert.rejects(inspectCollection(transport, { allowRecordProblems: true }), /Could not read waitingfor\.txt.*503/u);
+  await assert.rejects(syncCollection(store, transport), /Could not read waitingfor\.txt.*503/u);
+  assert.equal((await store.read()).snapshot.collection['todo.txt'], 'Confirmed\n');
+  assert.deepEqual(server.writes, []);
+  await sync();
+  assert.equal((await store.read()).snapshot.collection['todo.txt'], 'Changed externally\n');
 });

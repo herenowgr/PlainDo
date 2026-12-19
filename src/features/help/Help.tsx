@@ -155,6 +155,10 @@ export function Help({ storage, onBack }: { storage?: StorageProvider; onBack: (
           and opens as an ordinary checklist from <b>Checklists</b>. If the file is removed, opening the review restores the standard steps.</p>
       </Topic>
       <Topic title={folder ? 'Changes made by other apps' : 'Changes on more than one device'}>
+        {storage === 'webdav' && <p>If a WebDAV list contains an invalid date or a duplicate ID, open <b>Collection diagnostics</b> on Home.
+          Choose <b>Review line</b> to see the original GTD.txt line in the editor. Save only after correcting it.
+          For a closed item, correct the source file with another editor and refresh PlainDo.
+          If a list cannot be read, fix the file or restore access and sync again.</p>}
         <p>{folder ? 'When PlainDo detects changes from another app, it combines independent edits.'
           : 'When the same lists change on the server and on this device, PlainDo combines independent edits.'}</p>
         <p>If both changed the same item, it asks you to choose a version, such as <b>This device</b>, <b>{remote}</b> or <b>Edit and merge</b>.

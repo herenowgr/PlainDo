@@ -4,41 +4,44 @@ import { collectionFiles } from '../../core/models/document.ts';
 import type { CollectionFile } from '../../core/models/document.ts';
 import { parseDocument } from '../../core/parser/parseDocument.ts';
 import { importReportPath } from './types.ts';
+import { identityLocations, identityProblems } from '../../application/identityDiagnostics.ts';
 
 export type ImportProblem = { file: CollectionFile; line?: number; text?: string; problem: string; warning?: true };
 
 /**
- * Checks an existing collection before its first import (User 0, 2026-12-12). Errors stop the import:
- * text that is not UTF-8, invalid dates and duplicate IDs. IDs that a reference names but no record has
- * are warnings: such a prerequisite counts as satisfied and the record shows a warning.
+ * Reports problems in confirmed collection text. The storage flow decides which problems block import.
  */
-export function checkCollection(texts: Partial<Record<CollectionFile, string>>, unreadable: readonly CollectionFile[] = []) {
+export function checkCollection(texts: Partial<Record<CollectionFile, string>>, unreadable: readonly CollectionFile[] = [],
+  { confirmMissingReferences = unreadable.length === 0 } = {},
+) {
   const problems: ImportProblem[] = unreadable.map((file) => ({ file, problem: 'The file is not valid UTF-8 text. Save it again as UTF-8.' }));
   const rows = collectionFiles.flatMap((file) => texts[file] === undefined ? [] : parseDocument(texts[file]!).lines
-    .map(({ raw, record }, index) => ({ file, line: index + 1, raw, record }))
-    .filter((row) => row.record));
+    .flatMap(({ raw, record }, line) => record ? [{ file, line, raw, record }] : []));
   const at = (row: typeof rows[number], problem: string, warning?: true) =>
-    problems.push({ file: row.file, line: row.line, text: row.raw, problem, ...(warning ? { warning } : {}) });
-  const owners = new Map<string, number>();
+    problems.push({ file: row.file, line: row.line + 1, text: row.raw, problem, ...(warning ? { warning } : {}) });
+  const owners = identityLocations(rows);
   for (const row of rows) {
     const { record } = row;
-    for (const date of [record!.creationDate, record!.closureDate]) {
-      if (date && !isCalendarDate(date)) at(row, `${date} is not a real date. Use YYYY-MM-DD.`);
+    // Core v0.1.1 separates invalid date prefixes from the interpreted dates.
+    const invalidPrefixes = 'invalidLeadingDates' in record ? record.invalidLeadingDates : undefined;
+    const invalidDates = invalidPrefixes && typeof invalidPrefixes === 'object' ? Object.values(invalidPrefixes) : [];
+    const dates = [record.creationDate, record.closureDate, ...invalidDates];
+    for (const date of dates) {
+      if (typeof date === 'string' && !isCalendarDate(date)) at(row, `${date} is not a real date. Use YYYY-MM-DD.`);
     }
-    for (const { key, value } of record!.metadata) {
+    for (const { key, value } of record.metadata) {
       if ((key === 'due' || key === 't') && !isCalendarDate(value)) at(row, `${key}:${value} is not a real date. Use ${key}:YYYY-MM-DD.`);
     }
-    const ids = record!.metadata.filter(({ key }) => key === 'id').map(({ value }) => value);
-    if (ids.length > 1) at(row, 'The record has more than one id:. Keep one.');
-    for (const id of new Set(ids)) owners.set(id, (owners.get(id) ?? 0) + 1);
+    for (const problem of identityProblems(row, owners)) at(row, problem);
   }
-  for (const row of rows) {
-    for (const { key, value } of row.record!.metadata) {
-      if (key === 'id' && (owners.get(value) ?? 0) > 1) at(row, `The ID ${value} is used by more than one record. Give each record its own ID.`);
-      const references = key === 'after' ? value.split(',') : key === 'parent' ? [value] : [];
-      for (const id of references) {
-        if (id && !owners.has(id)) {
-          at(row, `${key}:${id} names an ID that no record has. PlainDo will treat it as no longer existing.`, true);
+  if (confirmMissingReferences) {
+    for (const row of rows) {
+      for (const { key, value } of row.record.metadata) {
+        const references = key === 'after' ? value.split(',') : key === 'parent' ? [value] : [];
+        for (const id of references) {
+          if (id && !owners.has(id)) {
+            at(row, `${key}:${id} names an ID that no record has. PlainDo will treat it as no longer existing.`, true);
+          }
         }
       }
     }

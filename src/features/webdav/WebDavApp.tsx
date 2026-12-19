@@ -35,6 +35,7 @@ import { DesktopSetup, DesktopSetupCalendar, DesktopSetupReset, desktopSetupPend
 import type { DesktopSetupStep } from '../desktop/DesktopSetup.tsx';
 import { windowsDesktop } from '../../platform/windows.ts';
 import { ConflictDialog } from './ConflictDialog.tsx';
+import { CollectionDiagnostics } from './CollectionDiagnostics.tsx';
 import { usePullToRefresh } from './usePullToRefresh.ts';
 import './webdav.css';
 
@@ -238,8 +239,8 @@ export function WebDavApp({ provider = 'webdav', source, initialJournal, onLeave
 }
 
 /** Explains what choosing a destination does before anything is written. */
-function DestinationConfirmation({ name, plan, inspection, busy, confirm, back }: {
-  name: string; plan: Plan; inspection: Inspection; busy: boolean; confirm: () => void; back: () => void;
+function DestinationConfirmation({ name, plan, inspection, busy, confirm, back, reviewRecords = false }: {
+  name: string; plan: Plan; inspection: Inspection; busy: boolean; confirm: () => void; back: () => void; reviewRecords?: boolean;
 }) {
   const missing = inspection.missing.length;
   return (
@@ -249,6 +250,10 @@ function DestinationConfirmation({ name, plan, inspection, busy, confirm, back }
       </p>
       {plan === 'copy' && <p>This folder has no lists yet. PlainDo will copy your current lists, views and contexts here.</p>}
       {plan === 'open' && <p>This folder already has lists. PlainDo will open them as they are. Nothing is merged, and your current lists stay saved on this device.</p>}
+      {reviewRecords && inspection.warnings.length > 0 && <>
+        <p>These lists can be opened as written. Review the diagnostics here or correct the items from Home after opening.</p>
+        <CollectionDiagnostics problems={inspection.warnings} />
+      </>}
       {plan !== 'copy' && missing > 0 && <details>
         <summary>{missing === 1 ? '1 missing file' : `${missing} missing files`}</summary>
         <ul>{inspection.missing.map((file) => <li key={file}><code>{file}</code></li>)}</ul>
@@ -508,9 +513,9 @@ function ConnectionForm({ store, journal, replace = false, source, initialError,
     setError(null);
     try {
       const account = await selectDavFolder(browse.path);
-      const inspection = await inspectCollection(davTransport(true));
+      const inspection = await inspectCollection(davTransport(true), { allowRecordProblems: true });
       const plan = destinationPlan(inspection, source);
-      if (inspection.missing.length || (source && plan !== 'empty')) setConfirmation({ account, inspection, plan });
+      if (inspection.missing.length || inspection.warnings.length || (source && plan !== 'empty')) setConfirmation({ account, inspection, plan });
       else await connect(account, inspection, plan);
     } catch (failure) { setError({ text: message(failure) }); }
     finally { setBusy(false); }
@@ -578,7 +583,7 @@ function ConnectionForm({ store, journal, replace = false, source, initialError,
         <h1 id="webdav-connect">{existing ? 'Reconnect to WebDAV' : creatingFolder ? 'New folder' : confirmation ? 'Set up this folder' : browse ? 'Choose a WebDAV folder' : 'Connect a WebDAV collection'}</h1>
         {error && !error.field && !creatingFolder && <p className="error" role="alert">{error.text}</p>}
         {confirmation ? (
-          <DestinationConfirmation name={folderPath || 'Starting folder'} plan={confirmation.plan} inspection={confirmation.inspection}
+          <DestinationConfirmation name={folderPath || 'Starting folder'} plan={confirmation.plan} inspection={confirmation.inspection} reviewRecords
             busy={busy} confirm={() => void confirm()} back={goBack} />
         ) : browse && (
           <div className="webdav-folders" aria-busy={busy}>

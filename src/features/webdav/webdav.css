@@ -59,6 +59,16 @@
 }
 .webdav-folders .destination { overflow-wrap: anywhere; }
 
+.collection-diagnostics {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding-inline: 12px;
+  overflow-wrap: anywhere;
+}
+.collection-diagnostics summary { min-height: 48px; align-content: center; cursor: pointer; }
+.collection-diagnostics li { padding-block: 8px; }
+.collection-diagnostics p { margin-block: 4px; }
+
 .settings-section {
   display: grid;
   align-content: start;
