@@ -514,7 +514,7 @@ function ConnectionForm({ store, journal, replace = false, source, initialError,
     setError(null);
     try {
       const account = await selectDavFolder(browse.path);
-      const inspection = await inspectCollection(davTransport(true), { allowRecordProblems: true });
+      const inspection = await inspectCollection(davTransport(true, account), { allowRecordProblems: true });
       const plan = destinationPlan(inspection, source);
       if (inspection.missing.length || inspection.warnings.length || (source && plan !== 'empty')) setConfirmation({ account, inspection, plan });
       else await connect(account, inspection, plan);
@@ -523,7 +523,7 @@ function ConnectionForm({ store, journal, replace = false, source, initialError,
   }
 
   async function connect(account: DavAccount, inspection?: Inspection, plan: Plan = 'empty') {
-    const next = journal ?? await openDestination(store, account, davTransport(true), inspection!, plan, source, replace);
+    const next = journal ?? await openDestination(store, account, davTransport(true, account), inspection!, plan, source, replace);
     let saved: DavAccount;
     try { saved = await saveDavAccount(); }
     catch (failure) {
@@ -548,7 +548,7 @@ function ConnectionForm({ store, journal, replace = false, source, initialError,
       });
       if (existing && !sameAccount(account, existing)) throw new Error('Connect to the collection already saved on this device.');
       if (journal) {
-        const response = await davTransport(true)({ method: 'PROPFIND' });
+        const response = await davTransport(true, account)({ method: 'PROPFIND' });
         requireSuccess(response);
         if (response.status !== 207 || !response.collection) throw new Error('The selected URL is not a WebDAV collection.');
         await connect(account);

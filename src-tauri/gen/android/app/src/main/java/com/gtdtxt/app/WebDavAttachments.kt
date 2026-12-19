@@ -66,7 +66,8 @@ internal class WebDavAttachments(private val activity: Activity, private val htt
                 val (file, _) = retrieve(args, path, connection, device) ?: error("The file could not be found in the collection.")
                 file.openRead().use { stage(args, path.substringAfterLast('/'), it) }
             }
-            "attachment_exists" -> JSObject().put("exists", device?.fileExists(path) ?: exists(requireNotNull(connection), path))
+            "attachment_exists" -> if (device != null) JSObject().put("exists", device.fileExists(path))
+                else JSObject().put("status", attachmentStatus(requireNotNull(connection), path, args.method))
             "attachment_upload" -> if (device != null) uploadToDevice(args, device, path) else upload(args, requireNotNull(connection), path)
             "text_read", "text_write" -> {
                 require(CHECKLIST.matches(path) || WEEKLY_REVIEW_RECEIPT.matches(path)) { "Only checklists and review receipts can be read and written as text." }
@@ -212,11 +213,19 @@ internal class WebDavAttachments(private val activity: Activity, private val htt
         }
     }
 
-    fun browseFolders(connection: Connection, path: String): JSObject {
+    fun browseFolders(connection: Connection, path: String, body: String?): JSObject {
         val location = collectionUrl(connection, path)
-        return http.newCall(properties(connection, location, "1")).execute().use { response ->
+        return http.newCall(properties(connection, location, "1", body)).execute().use { response ->
             JSObject().put("status", response.code).apply {
                 if (response.code == 207) {
+                    if (body != null) {
+                        // Keep large listings on the streaming parser without repeating the request.
+                        val peek = response.peekBody(TEXT_LIMIT_BYTES + 1)
+                        if (peek.contentLength() <= TEXT_LIMIT_BYTES) {
+                            put("text", peek.string())
+                            return@apply
+                        }
+                    }
                     val entries = response.body.charStream().use { listEntries(it, location, path) }
                     put("folders", JSONArray((0 until entries.length()).map(entries::getJSONObject)
                         .filter { it.getBoolean("directory") }.map { it.getString("path") }))
@@ -301,15 +310,10 @@ internal class WebDavAttachments(private val activity: Activity, private val htt
         }
     }
 
-    private fun exists(connection: Connection, path: String): Boolean {
-        val endpoint = url(connection, path)
-        val head = http.newCall(connection.request().url(endpoint).head().build()).execute().use { it.code }
-        val status = if (head == 405 || head == 501) {
-            http.newCall(connection.request().url(endpoint).get().build()).execute().use { it.code }
-        } else head
-        if (status == 404) return false
-        requireStatus(status, 200, 204, 301, 302, 307, 308)
-        return true
+    private fun attachmentStatus(connection: Connection, path: String, method: String?): Int {
+        require(method == "HEAD" || method == "GET") { "Unsupported attachment lookup." }
+        val request = connection.request().url(url(connection, path)).method(method, null).build()
+        return http.newCall(request).execute().use { it.code }
     }
 
     /** Creates the folders of [path] that do not exist yet. */
@@ -443,10 +447,10 @@ internal class WebDavAttachments(private val activity: Activity, private val htt
         return JSObject().put("entries", entries).put("cached", true)
     }
 
-    private fun properties(connection: Connection, endpoint: HttpUrl, depth: String): Request {
-        val body = """<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>"""
+    private fun properties(connection: Connection, endpoint: HttpUrl, depth: String, body: String? = null): Request {
+        val xml = body ?: """<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>"""
         return connection.request().url(endpoint).header("Depth", depth)
-            .method("PROPFIND", body.toRequestBody("application/xml; charset=utf-8".toMediaType())).build()
+            .method("PROPFIND", xml.toRequestBody("application/xml; charset=utf-8".toMediaType())).build()
     }
 
     private fun listEntries(xml: Reader, location: HttpUrl, folder: String): JSONArray {

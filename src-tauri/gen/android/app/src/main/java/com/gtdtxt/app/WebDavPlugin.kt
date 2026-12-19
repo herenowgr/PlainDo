@@ -8,7 +8,6 @@ import android.content.pm.ApplicationInfo
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import android.util.Xml
 import androidx.annotation.Keep
 import androidx.activity.result.ActivityResult
 import app.tauri.annotation.ActivityCallback
@@ -25,8 +24,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import org.xmlpull.v1.XmlPullParser
-import java.io.StringReader
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.security.KeyStore
@@ -215,42 +212,13 @@ class WebDavPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    private fun isCollection(xml: String): Boolean {
-        val parser = Xml.newPullParser()
-        parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
-        parser.setInput(StringReader(xml))
-        var propstat = -1
-        var resource = -1
-        var found = false
-        var success = false
-        while (parser.eventType != XmlPullParser.END_DOCUMENT) {
-            if (parser.eventType == XmlPullParser.START_TAG && parser.namespace == "DAV:") {
-                when (parser.name) {
-                    "propstat" -> { propstat = parser.depth; found = false; success = false }
-                    "resourcetype" -> resource = parser.depth
-                    "collection" -> if (propstat > 0 && resource > propstat) found = true
-                    "status" -> if (propstat > 0 && parser.depth == propstat + 1) {
-                        success = Regex("^HTTP/\\S+\\s+200(?:\\s|$)").containsMatchIn(parser.nextText().trim())
-                    }
-                }
-            }
-            if (parser.eventType == XmlPullParser.END_TAG && parser.depth == resource) resource = -1
-            if (parser.eventType == XmlPullParser.END_TAG && parser.depth == propstat) {
-                if (found && success) return true
-                propstat = -1
-            }
-            parser.next()
-        }
-        return false
-    }
-
     private fun request(args: DavArgs, snapshot: Credentials? = null): JSObject {
         val credentials = (snapshot ?: if (args.candidate) candidate else loadCredentials())
             ?: error("Connect your WebDAV collection first.")
         // The lists on this device must never be synced with another collection's connection.
-        if (!args.candidate && args.expected != null) {
+        if (args.expected != null) {
             require(credentials.endpoint.toString() == args.expected && credentials.username == args.expectedUser.orEmpty()) {
-                "The saved WebDAV connection is for another collection. Connect to this collection again."
+                "The WebDAV connection is for another collection. Connect to this collection again."
             }
         }
         val file = args.file
@@ -259,8 +227,7 @@ class WebDavPlugin(private val activity: Activity) : Plugin(activity) {
         if (method == "PROPFIND") {
             require(file == null)
             builder.url(credentials.endpoint).header("Depth", "0").method("PROPFIND",
-                """<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>"""
-                    .toRequestBody("application/xml; charset=utf-8".toMediaType()))
+                requireNotNull(args.body).toRequestBody("application/xml; charset=utf-8".toMediaType()))
         } else if (method == "MKCOL") {
             require(file == ".gtd" && !args.candidate)
             builder.url(credentials.endpoint.newBuilder().addPathSegment(".gtd").addPathSegment("").build())
@@ -299,7 +266,7 @@ class WebDavPlugin(private val activity: Activity) : Plugin(activity) {
                 if (method == "PROPFIND" && response.code == 207) {
                     // A depth-0 answer about one folder is small; refuse a huge one instead of filling the memory.
                     val xml = WebDavAttachments.readLimited(response, PROPFIND_LIMIT_BYTES, "The WebDAV server sent a folder description that is too large.")
-                    put("collection", isCollection(String(xml, Charsets.UTF_8)))
+                    put("text", String(xml, Charsets.UTF_8))
                 }
                 if (method == "GET" && response.code == 200) {
                     try {
@@ -384,13 +351,27 @@ class WebDavPlugin(private val activity: Activity) : Plugin(activity) {
                         candidateRoot = candidate
                         info(candidate)
                     }
-                    "browse_folders", "create_folder", "select_folder" -> {
+                    "browse_endpoint", "browse_folders", "create_folder", "select_folder" -> {
                         val root = candidateRoot ?: error("Enter the WebDAV connection details first.")
                         val connection = WebDavAttachments.Connection(root.endpoint) { authenticatedRequest(root) }
                         val path = args.path.orEmpty()
                         when (args.action) {
-                            "browse_folders" -> attachments.browseFolders(connection, path)
-                            "create_folder" -> attachments.createFolder(connection, path, args.folder.orEmpty())
+                            "browse_endpoint" -> info(root.copy(endpoint = attachments.collectionUrl(connection, path)))
+                            "browse_folders" -> {
+                                require(attachments.collectionUrl(connection, path).toString() == args.expected &&
+                                    root.username == args.expectedUser.orEmpty()) {
+                                    "The WebDAV connection is for another collection. Connect to this collection again."
+                                }
+                                attachments.browseFolders(connection, path, args.body)
+                            }
+                            "create_folder" -> {
+                                require(attachments.collectionUrl(connection, path).toString() == args.expected &&
+                                    root.username == args.expectedUser.orEmpty()) {
+                                    "The WebDAV connection is for another collection. Connect to this collection again."
+                                }
+                                require(args.method == "MKCOL" && args.create)
+                                attachments.createFolder(connection, path, args.folder.orEmpty())
+                            }
                             else -> {
                                 candidate = root.copy(endpoint = attachments.collectionUrl(connection, path))
                                 info(candidate)
