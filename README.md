@@ -16,6 +16,7 @@
   <a href="#features">Features</a> ·
   <a href="#where-your-lists-live">Storage</a> ·
   <a href="https://github.com/herenowgr/GTD.txt">GTD.txt format</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
   <a href="#develop">Develop</a>
 </p>
 

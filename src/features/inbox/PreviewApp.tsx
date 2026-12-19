@@ -145,7 +145,7 @@ type Page =
   | { kind: 'settings'; from: ListPage; section?: DesktopSetting; calendarOrigin?: CalendarPage }
   | { kind: 'weeklyReview'; from: ListPage }
   | { kind: 'help'; from: ListPage }
-  | { kind: 'chooseMove'; from: ListPage; item: LocatedRecord; fromProject?: string; draft?: string }
+  | { kind: 'chooseMove'; from: ListPage; item: LocatedRecord; fromProject?: string; draft?: string; desktopTrigger?: HTMLButtonElement }
   | { kind: 'moveToCalendar'; from: ListPage; item: LocatedRecord; fromProject?: string; draft?: string; date?: string; time?: string }
   | { kind: 'chooseCalendarList'; event: CalendarOccurrence; copy: boolean; returnTo?: QueryPage | CalendarPage }
   | { kind: 'editor'; from: ListPage; item?: LocatedRecord; destination: EditableFile; draft?: string;
@@ -616,7 +616,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         case 'moveToCalendar':
           navigate({ ...page, kind: 'chooseMove' }); break;
         case 'chooseMove':
-          navigate(browse(page.from, page.fromProject)); break;
+          closeMoveChooser(page); break;
       }
       return true;
     };
@@ -926,13 +926,22 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     return projectRaw === undefined ? list(name) : { kind: 'project', raw: projectRaw };
   }
 
+  function rememberDesktopRecordFocus(item?: LocatedRecord, trigger?: HTMLButtonElement) {
+    if (windowsDesktop && item) editorFocusReturn.current = { trigger, key: recordKey(item) };
+  }
+
+  function closeMoveChooser(chooser: Extract<Page, { kind: 'chooseMove' }>) {
+    rememberDesktopRecordFocus(chooser.item, chooser.desktopTrigger);
+    navigate(browse(chooser.from, chooser.fromProject));
+  }
+
   function backFromEditor(editor: Extract<Page, { kind: 'editor' }>, draft?: string) {
     if (saving.current) return;
-    const { destination, from, fromProject, item, returnTo, shared } = editor;
+    const { destination, from, fromProject, item, returnTo, shared, desktopTrigger } = editor;
     if (item && item.file !== destination) {
-      navigate({ kind: 'chooseMove', from, fromProject, item, draft });
+      navigate({ kind: 'chooseMove', from, fromProject, item, draft, desktopTrigger });
     } else {
-      if (windowsDesktop && item) editorFocusReturn.current = { trigger: editor.desktopTrigger, key: recordKey(item) };
+      rememberDesktopRecordFocus(item, desktopTrigger);
       navigate(shared ? { kind: 'share', from, draft: shared.draft } : returnTo ?? browse(from, fromProject));
     }
   }
@@ -1326,7 +1335,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
 
   function move(item: LocatedRecord, from: ListPage, fromProject?: string) {
     if (inTransfer(item)) { setError(transferLock); return; }
-    navigate({ kind: 'chooseMove', from, item, fromProject });
+    const desktopTrigger = windowsDesktop && document.activeElement instanceof HTMLButtonElement ? document.activeElement : undefined;
+    navigate({ kind: 'chooseMove', from, item, fromProject, desktopTrigger });
   }
 
   function startRecordDrag(event: PointerEvent) {
@@ -1563,7 +1573,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
                 transferableRecord(state.collection, item, true);
                 navigate({ kind: 'moveToCalendar', from: page.from, fromProject: page.fromProject, item, draft: description });
               } catch (failure) { if (failure instanceof Error) setError(failure.message); }
-            } else navigate({ kind: 'chooseMove', from: page.from, fromProject: page.fromProject, item, draft: description });
+            } else navigate({ kind: 'chooseMove', from: page.from, fromProject: page.fromProject, item, draft: description, desktopTrigger: page.desktopTrigger });
           } : undefined}
           desktopCalendarWritable={canMoveToCalendar}
           openDetails={page.openDetails}
@@ -1848,7 +1858,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         </div>
       )}
       {page.kind === 'chooseMove' && windowsDesktop && <DesktopMove<EditableFile | 'calendar'>
-        close={() => navigate(browse(page.from, page.fromProject))}
+        close={() => closeMoveChooser(page)}
         destinations={[
           ...editableFiles.filter((file) => canMoveRecordTo(page.item.file, file) && file !== page.item.file)
             .map((file) => ({ value: file, label: listTitle(file) })),

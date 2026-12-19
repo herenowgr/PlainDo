@@ -76,12 +76,18 @@ jobs:
         run: |
           tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS_VERSION"
           build="src-tauri/gen/android/app/build/outputs/apk"
+          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          IFS=. read -r major minor patch <<< "$version"
+          version_code=$((major * 1000000 + minor * 1000 + patch))
           for pair in arm64:arm64-v8a x86_64:x86_64; do
             variant="${pair%:*}"
             abi="${pair#*:}"
             apk="$build/$variant/release/app-$variant-release-unsigned.apk"
             badging="$("$tools/aapt" dump badging "$apk")"
-            grep -q "^package: name='com.gtdtxt.app' " <<< "$badging"
+            package_line="${badging%%$'\n'*}"
+            [[ "$package_line" == "package: name='com.gtdtxt.app' "* ]]
+            [[ "$package_line" == *"versionCode='$version_code'"* ]]
+            [[ "$package_line" == *"versionName='$version'"* ]]
             grep -Eq "^native-code: '$abi'[[:space:]]*$" <<< "$badging"
             if grep -q '^application-debuggable' <<< "$badging"; then
               echo 'Refusing to distribute a debuggable APK.' >&2
@@ -122,8 +128,15 @@ jobs:
             "$tools/apksigner" verify --verbose --print-certs "$apk"
             "$tools/zipalign" -c -P 16 4 "$apk"
           done
+
+      - name: Package notices and checksums for the signed APKs
+        if: inputs.publish_apk
+        shell: bash
+        run: |
+          output="$RUNNER_TEMP/plaindo-release"
+          python3 scripts/pack-android-notices.py "$output/PlainDo-Android-notices.zip"
           cd "$output"
-          sha256sum PlainDo-arm64.apk PlainDo-x86_64.apk > SHA256SUMS.txt
+          sha256sum PlainDo-arm64.apk PlainDo-x86_64.apk PlainDo-Android-notices.zip > SHA256SUMS.txt
 
       - name: Make signed APKs available from this run
         if: inputs.publish_apk
@@ -132,6 +145,7 @@ jobs:
           name: PlainDo-Android-${{ github.sha }}
           path: |
             ${{ runner.temp }}/plaindo-release/*.apk
+            ${{ runner.temp }}/plaindo-release/PlainDo-Android-notices.zip
             ${{ runner.temp }}/plaindo-release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
