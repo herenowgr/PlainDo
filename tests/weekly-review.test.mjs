@@ -44,6 +44,16 @@ test('Weekly Review uses the selected weekday and skips missed dates while keepi
   assert.equal(readRecords(disabled).length, 2);
 });
 
+test('creating a Weekly Review skips an ID still referenced in the archive', (t) => {
+  let draw = 0;
+  t.mock.method(crypto, 'getRandomValues', (values) => values.fill(draw++));
+  const collection = { ...empty, 'done.txt': 'x Historical action parent:aaaaaa parent:t0\n' };
+  const configured = configureWeeklyReview(collection, settings, '2026-12-10');
+  assert.match(weeklyReview(openReview(configured)).id, /^(bbbbbb|t1)$/u);
+  assert.equal(draw, 2);
+  assert.equal(configured['done.txt'], collection['done.txt']);
+});
+
 test('opening a Weekly Review clears the shared checklist once and keeps later checks', async () => {
   const list = memoryChecklistFiles({ [settings.path]: 'x Inbox\nProjects' });
   const first = configureWeeklyReview(empty, settings, '2026-12-11');

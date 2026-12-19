@@ -31,8 +31,8 @@ test('filters already computed action views by exact energy and keeps each block
     'Different case @computer @LowEnergy',
     'Different context @phone @lowenergy',
     'Scheduled @computer @lowenergy t:2026-12-12',
-    'Blocked @computer @lowenergy after:pre',
-    'Open prerequisite id:pre',
+    'Blocked @computer @lowenergy after:t7',
+    'Open prerequisite id:t7',
   ].join('\n') });
   const { next, all } = actionViews(records, today);
   const low = { context: 'computer', energy: 'lowenergy' };

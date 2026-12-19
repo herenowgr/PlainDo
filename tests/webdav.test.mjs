@@ -500,17 +500,32 @@ for (const [kind, expected] of [['device', 'Local'], ['server', 'Remote'], ['edi
 
 test('keeps both standalone versions with the previewed IDs and excludes linked or ID-less records', async () => {
   const { store, server, sync, review } = await createConflict();
-  assert.ok(review.duplicate);
+  assert.ok(review.duplicate?.newId);
+  assert.notEqual(review.duplicate.newId, review.duplicate.id);
   const preview = resolutionTarget(review, { kind: 'both' });
   await saveConflictResolution(store, server.transport, review, { kind: 'both' });
   await sync();
-  assert.match(server.files['todo.txt'].text, /^Remote id:a\r\nLocal id:[a-km-np-z2-9]{6}\r\n$/u);
+  assert.equal(server.files['todo.txt'].text, `Remote id:a\r\nLocal id:${review.duplicate.newId}\r\n`);
   assert.equal(server.files['todo.txt'].text, preview['todo.txt']);
   const linked = await createConflict('Original id:a\r\n', 'Local id:a\r\n', 'Remote id:a\r\n',
     { 'waitingfor.txt': 'Follow after:a\n' });
   assert.equal(linked.review.duplicate, undefined);
   const idless = await createConflict('Original\n', 'Local\n', 'Remote\n');
   assert.equal(idless.review.duplicate, undefined);
+});
+
+test('keeping both versions skips an ID still referenced by an archived prerequisite', async (t) => {
+  let draw = 0;
+  t.mock.method(crypto, 'getRandomValues', (values) => values.fill(draw++));
+  const archived = 'x Historical action after:aaaaaa,t0\n';
+  const { store, server, sync, review } = await createConflict(undefined, undefined, undefined,
+    { 'done.txt': archived });
+  assert.match(review.duplicate?.newId ?? '', /^(bbbbbb|t1)$/u);
+  assert.equal(draw, 2);
+  await saveConflictResolution(store, server.transport, review, { kind: 'both' });
+  await sync();
+  assert.match(server.files['todo.txt'].text, new RegExp(`Local id:${review.duplicate.newId}\\r\\n`, 'u'));
+  assert.equal(server.files['done.txt'].text, archived);
 });
 
 test('summarizes disjoint line changes and leaves out common lines including repeated ones', () => {

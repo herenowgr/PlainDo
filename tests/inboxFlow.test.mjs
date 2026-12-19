@@ -70,24 +70,24 @@ test('filters blocked actions and applies ancestor constraints without blocking 
   const collection = {
     ...emptyCollection(),
     'todo.txt': [
-      'x Legacy completion id:1',
-      'Parent id:2',
-      'Child parent:2 after:1',
-      'Deferred parent id:3 t:2026-12-12',
-      'Deferred child parent:3',
-      'Missing prerequisite after:unknown',
-      'Cancelled prerequisite after:4',
+      'x Legacy completion id:t1',
+      'Parent id:t2',
+      'Child parent:t2 after:t1',
+      'Deferred parent id:t3 t:2026-12-12',
+      'Deferred child parent:t3',
+      'Missing prerequisite after:t99',
+      'Cancelled prerequisite after:t4',
       'Project action +blocked',
       'Overdue due:2026-12-10',
     ].join('\n'),
-    'projects.txt': 'Blocked project +blocked after:4',
-    'done.txt': 'x 2026-12-10 Cancelled id:4 status:cancelled',
+    'projects.txt': 'Blocked project +blocked after:t4',
+    'done.txt': 'x 2026-12-10 Cancelled id:t4 status:cancelled',
   };
   const { all, next } = actionViews(readRecords(collection), today);
   assert.equal(all.length, 8);
   // A prerequisite that no longer exists does not block; the record carries a warning.
   assert.deepEqual(next.map(({ record }) => record.description), ['Child', 'Missing prerequisite', 'Overdue']);
-  assert.equal(all.find(({ record }) => record.description === 'Missing prerequisite').warning, 'Prerequisite no longer exists: unknown');
+  assert.equal(all.find(({ record }) => record.description === 'Missing prerequisite').warning, 'Prerequisite no longer exists: t99');
 });
 
 test('a failed storage write preserves the source and retry and undo survive a reload', () => {

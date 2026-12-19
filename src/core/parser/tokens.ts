@@ -1,2 +1,2 @@
 // SPDX-License-Identifier: MIT
-export * from '../../../packages/gtdtxt-core/src/parser/tokens.ts';
+export * from '@plaindo/gtdtxt-core/parser/tokens';

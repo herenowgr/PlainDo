@@ -6,8 +6,8 @@ import { checklistName, isTemplatePath, uncheckAll, weeklyReviewTemplate } from 
 import { weeklyReview, weeklyReviewDate, weeklyReviewField, weeklyReviewRun } from '../core/models/weeklyReview.ts';
 import { metadataToken } from '../core/parser/tokens.ts';
 import { rewriteTokens } from '../core/serializer/recordText.ts';
-import { indexIdentities, newRecordId, recordKey } from '../core/rules/relationships.ts';
-import { prepareWeeklyChecklist as prepareSharedWeeklyChecklist } from '../../packages/gtdtxt-core/src/writing/weeklyReviewChecklist.ts';
+import { newActionId, recordKey } from '../core/rules/relationships.ts';
+import { prepareWeeklyChecklist as prepareSharedWeeklyChecklist } from '@plaindo/gtdtxt-core/writing/weeklyReviewChecklist';
 import { applyChanges, appendLine } from './collectionEdits.ts';
 import { createFromTemplate, listChecklists, readChecklist, samplePath, sampleTemplatePath } from './checklists.ts';
 import type { ChecklistFiles } from './checklists.ts';
@@ -73,8 +73,7 @@ export function configureWeeklyReview(collection: Collection, settings: WeeklyRe
     }) + (changedChecklist ? ` ${weeklyReviewRun}:${crypto.randomUUID().replace(/-/gu, '')}` : '');
     return applyChanges(collection, new Map([[recordKey(row), raw]]));
   }
-  const identities = indexIdentities(records);
-  const id = newRecordId((value) => identities.has(value));
+  const id = newActionId(records);
   const raw = `${today} Weekly Review t:${date} due:${date} rec:+1w id:${id} file:${link} ${weeklyReviewField}:${settings.reset ? 'reset' : 'keep'}`;
   return { ...collection, 'todo.txt': appendLine(collection['todo.txt'], raw) };
 }

@@ -40,7 +40,7 @@ export function moveInboxAction(
   return saveRecord(collection, {
     destination: 'todo.txt',
     source: { ...selection, file: 'inbox.txt' },
-    raw: draftRecordLine(selection.raw, draft.description, { t: draft.threshold }),
+    raw: draftRecordLine(selection.raw, draft.description, { t: draft.threshold }, undefined, 'inbox.txt'),
     removeIncompatible: draft.removeIncompatible,
   });
 }

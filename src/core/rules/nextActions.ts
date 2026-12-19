@@ -1,2 +1,2 @@
 // SPDX-License-Identifier: MIT
-export * from '../../../packages/gtdtxt-core/src/rules/nextActions.ts';
+export * from '@plaindo/gtdtxt-core/rules/nextActions';

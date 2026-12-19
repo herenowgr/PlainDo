@@ -2,12 +2,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { checkItem, memoryChecklistFiles, readChecklist, samplePath } from '../src/application/checklists.ts';
-import { acknowledgeScheduledReset, checkReviewItem, openReviewSession, prepareReviewSession, readReviewSession, weeklyReviewDestination, writeReviewSession } from '../src/application/weeklyReviewSession.ts';
+import { acknowledgeScheduledReset, checkReviewItem, openReviewSession, prepareReviewSession, readReviewSession, weeklyOccurrenceKey, weeklyReviewDestination, writeReviewSession } from '../src/application/weeklyReviewSession.ts';
 import { checklistItems, weeklyReviewTemplate } from '../src/core/models/checklists.ts';
 
 const wednesday = '2026-12-16';
 const friday = '2026-12-18';
 const occurrence = 'abc123:' + friday;
+
+test('the active review accepts both legacy and protocol occurrence IDs', async () => {
+  for (const id of ['abc123', 't123456789']) {
+    const key = weeklyOccurrenceKey({ id, date: friday });
+    const files = memoryChecklistFiles();
+    const session = await openReviewSession(files, await readReviewSession(files), friday, key, true);
+    assert.equal((await readReviewSession(files)).session.occurrence, key);
+    assert.equal(session.occurrence, key);
+  }
+});
 
 test('continuing the scheduled review preserves progress, starting fresh clears it only once', async () => {
   const files = memoryChecklistFiles();

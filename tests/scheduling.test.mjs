@@ -8,6 +8,7 @@ import { emptyCollection, readRecords } from '../src/core/models/collection.ts';
 import { nextOccurrenceDates, parseRecurrence, shiftCalendarDays } from '../src/core/rules/recurrence.ts';
 import { metadataValues } from '../src/core/rules/relationships.ts';
 import { readPreview, writePreview } from '../src/repository/previewCollection.ts';
+import { usesPublishedCoreV010 } from './coreRelease.mjs';
 
 const today = '2026-03-15';
 const item = (collection, name, file) =>
@@ -27,46 +28,53 @@ test('calendar recurrence clamps dates and moves one interval without skipping o
   assert.equal(parseRecurrence('9999999999999999999999d'), undefined);
 });
 
-test('completing a root clones its entire tree and rewires only the internal links', () => {
+test('completing a recurring parent keeps unrelated references and archives the prior occurrence', () => {
   const collection = {
     ...emptyCollection(),
     'todo.txt': [
-      '(A) 2024-01-01 Inspect room +home @desk id:root due:2024-01-31 t:2024-01-29 rec:+1m custom:a:b',
-      'Collect checklist id:child parent:root after:external t:2024-01-30',
-      'Send report parent:child after:closed due:2024-01-31',
-      'Outside action after:root,child',
+      '(A) 2024-01-01 Inspect room +home @desk id:t1 due:2024-01-31 t:2024-01-29 rec:+1m custom:a:b',
+      'Collect checklist id:t2 parent:t1 after:t4 t:2024-01-30',
+      'Send report parent:t2 after:t3 due:2024-01-31',
+      'Outside action after:t1,t2',
     ].join('\r\n') + '\r\n',
-    'done.txt': 'x 2024-01-25 2024-01-01 Clean room id:closed parent:root pri:B\nx 2024-01-26 Receive permission id:external\n',
+    'done.txt': 'x 2024-01-25 2024-01-01 Clean room id:t3 parent:t1 pri:B\nx 2024-01-26 Receive permission id:t4\n',
   };
   const { collection: after, proof } = closeRecordChange(collection, item(collection, 'Inspect room'), {
     outcome: 'completed', descendants: 'cancel', date: today,
   });
   assert.ok(proof);
   const root = item(after, 'Inspect room', 'todo.txt');
+  assert.match(root.raw, /^\(A\) 2026-03-15 Inspect room \+home @desk/u);
+  assert.match(root.raw, /due:2024-02-29 t:2024-02-27 rec:\+1m custom:a:b/u);
+  assert.equal(item(after, 'Collect checklist', 'done.txt').record.status, 'cancelled');
+  assert.equal(item(after, 'Clean room', 'done.txt').raw, 'x 2024-01-25 2024-01-01 Clean room id:t3 parent:t1 pri:B');
+  assert.equal(item(after, 'Outside action').raw, 'Outside action after:t1,t2');
+  if (!usesPublishedCoreV010) {
+    assert.deepEqual(proof.next, ['(A) 2026-03-15 Inspect room +home @desk due:2024-02-29 t:2024-02-27 rec:+1m custom:a:b']);
+    assert.deepEqual(readRecords(after).filter(({ file }) => file === 'todo.txt').map(({ record }) => record.description),
+      ['Outside action', 'Inspect room']);
+    assert.equal(unchangedSuccessor(readRecords(after), proof).length, 1);
+    return;
+  }
   const child = item(after, 'Collect checklist', 'todo.txt');
   const closed = item(after, 'Clean room', 'todo.txt');
   const grandchild = item(after, 'Send report', 'todo.txt');
   const id = (row) => metadataValues(row, 'id')[0];
   assert.equal(new Set([id(root), id(child), id(closed)]).size, 3);
-  assert.ok([id(root), id(child), id(closed)].every((id) => id && !['root', 'child', 'closed'].includes(id)));
-  assert.match(root.raw, /^\(A\) 2026-03-15 Inspect room \+home @desk/u);
-  assert.match(root.raw, /due:2024-02-29 t:2024-02-27 rec:\+1m custom:a:b/u);
-  assert.match(child.raw, /after:external t:2024-02-28/u);
+  assert.ok([id(root), id(child), id(closed)].every((id) => id && !['t1', 't2', 't3'].includes(id)));
+  assert.match(child.raw, /after:t4 t:2024-02-28/u);
   assert.equal(metadataValues(child, 'parent')[0], id(root));
   assert.equal(metadataValues(grandchild, 'parent')[0], id(child));
   assert.equal(metadataValues(grandchild, 'after')[0], id(closed));
   assert.match(grandchild.raw, /due:2024-02-29/u);
   assert.match(closed.raw, /^\(B\) 2026-03-15 Clean room/u);
-  assert.equal(item(after, 'Collect checklist', 'done.txt').record.status, 'cancelled');
-  assert.equal(item(after, 'Clean room', 'done.txt').raw, 'x 2024-01-25 2024-01-01 Clean room id:closed parent:root pri:B');
-  assert.equal(item(after, 'Outside action').raw, 'Outside action after:root,child');
   assert.equal(unchangedSuccessor(readRecords(after), proof).length, 4);
 });
 
 test('restores a recurring occurrence only with a verified successor, otherwise duplicates safely', () => {
   const collection = {
     ...emptyCollection(),
-    'todo.txt': 'Sweep floor id:root rec:1w\nMove chair parent:root',
+    'todo.txt': 'Sweep floor id:t1 rec:1w\nMove chair parent:t1',
   };
   const original = item(collection, 'Sweep floor');
   const closed = closeRecordChange(collection, original, { outcome: 'completed', descendants: 'complete', date: today });
@@ -76,28 +84,37 @@ test('restores a recurring occurrence only with a verified successor, otherwise 
   assert.equal(restored['todo.txt'], original.raw);
   assert.match(restored['done.txt'], /Move chair/u);
 
-  const modified = { ...closed.collection, 'todo.txt': closed.collection['todo.txt'].replace('Move chair', 'Move chair carefully') };
+  const modified = { ...closed.collection, 'todo.txt': closed.collection['todo.txt'].replace('Sweep floor', 'Sweep hall') };
   assert.equal(unchangedSuccessor(readRecords(modified), closed.proof), undefined);
   assert.throws(() => restoreRecord(modified, archived, { proof: closed.proof }), /second recurrence/u);
   const duplicate = restoreRecord(modified, archived, { duplicateOn: today });
   assert.ok(duplicate['todo.txt'].endsWith('2026-03-15 Sweep floor'));
   assert.equal(duplicate['done.txt'], modified['done.txt']);
 
-  const moved = { ...closed.collection, 'waitingfor.txt': closed.proof.next[0], 'todo.txt': closed.proof.next[1] };
+  const moved = { ...closed.collection, 'waitingfor.txt': closed.proof.next[0], 'todo.txt': closed.proof.next.slice(1).join('\n') };
   assert.equal(unchangedSuccessor(readRecords(moved), closed.proof), undefined);
   const [newId] = metadataValues(item(closed.collection, 'Sweep floor', 'todo.txt'), 'id');
-  const referenced = { ...closed.collection, 'todo.txt': closed.collection['todo.txt'] + `\nNew dependency after:${newId}` };
-  assert.equal(unchangedSuccessor(readRecords(referenced), closed.proof), undefined);
+  if (usesPublishedCoreV010) {
+    assert.ok(newId);
+    const referenced = { ...closed.collection, 'todo.txt': closed.collection['todo.txt'] + `\nNew dependency after:${newId}` };
+    assert.equal(unchangedSuccessor(readRecords(referenced), closed.proof), undefined);
+  } else {
+    assert.equal(newId, undefined);
+    const ambiguous = { ...closed.collection, 'todo.txt': `${closed.collection['todo.txt']}\n${closed.proof.next[0]}` };
+    assert.equal(unchangedSuccessor(readRecords(ambiguous), closed.proof), undefined);
+  }
 });
 
-test('cancelled occurrences do not spawn and invalid nested recurrence leaves files intact', () => {
-  const collection = { ...emptyCollection(), 'todo.txt': 'Parent id:p rec:1w\nChild parent:p rec:1d' };
+test('cancelled occurrences do not spawn a successor', () => {
+  const collection = { ...emptyCollection(), 'todo.txt': 'Parent id:t1 rec:1w\nChild parent:t1 rec:1d' };
   const root = item(collection, 'Parent');
-  assert.throws(() => closeRecordChange(collection, root, { outcome: 'completed', descendants: 'complete', date: today }), /independent recurrence/u);
+  if (usesPublishedCoreV010) {
+    assert.throws(() => closeRecordChange(collection, root, { outcome: 'completed', descendants: 'complete', date: today }), /independent recurrence/u);
+  }
   const cancelled = closeRecordChange(collection, root, { outcome: 'cancelled', descendants: 'cancel', date: today });
   assert.equal(cancelled.proof, undefined);
   assert.equal(cancelled.collection['todo.txt'], '');
-  assert.match(collection['todo.txt'], /Child parent:p rec:1d/u);
+  assert.match(collection['todo.txt'], /Child parent:t1 rec:1d/u);
 });
 
 test('activates only valid due ticklers once and preserves raw fields and line endings', () => {

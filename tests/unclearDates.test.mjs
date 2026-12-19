@@ -13,7 +13,7 @@ const reasons = (text) => Object.fromEntries(actionViews(readRecords(collection(
   .map((row) => [row.record.description, row.reason]));
 
 test('an unclear start date keeps the action unavailable and names the values', () => {
-  const found = reasons('Two t:2026-12-01 t:2026-12-20\nBad t:2027-02-30\nFine t:2026-12-01\nChild parent:p\nParent id:p t:2026-12-01 t:2026-12-02\n');
+  const found = reasons('Two t:2026-12-01 t:2026-12-20\nBad t:2027-02-30\nFine t:2026-12-01\nChild parent:t1\nParent id:t1 t:2026-12-01 t:2026-12-02\n');
   assert.equal(found.Two, 'More than one start date: 2026-12-01, 2026-12-20');
   assert.equal(found.Bad, 'Start date does not exist: 2027-02-30');
   assert.equal(found.Fine, undefined);

@@ -1,2 +1,2 @@
 // SPDX-License-Identifier: MIT
-export * from 'caldav-core/discovery';
+export * from '@plaindo/dav-core/discovery';

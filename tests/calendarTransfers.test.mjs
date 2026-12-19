@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { beginMoveToCalendar, beginMoveToList, eventListFieldLoss, listDraftForEvent, transferableRecord } from '../src/application/calendarTransfers.ts';
 import { draftRecordLine } from '../src/application/recordEditor.ts';
@@ -19,26 +21,32 @@ const davAccount = { endpoint: 'https://dav.test/gtd/', username: 'test' };
 const day = '2027-03-27';
 const inbox = 'Original id:source';
 
-async function fixture(source = inbox) {
-  let head = null;
+function memoryJournal(serialized = 'null', decode = decodeJournal) {
+  let head = serialized;
+  return {
+    read: async () => decode(JSON.parse(head)),
+    async compareAndWrite(expected, next) {
+      const current = decode(JSON.parse(head));
+      if ((current?.revision ?? null) !== expected) return { saved: false, current };
+      head = JSON.stringify(next);
+      return { saved: true, current: decode(JSON.parse(head)) };
+    },
+    serialize: () => head,
+  };
+}
+
+async function fixture(source = inbox, store = memoryJournal(), open = openDavJournal) {
   let version = 0;
   const files = Object.fromEntries(Object.keys(emptyCollection()).map((file) => [file, { text: '', etag: '"0"' }]));
   const replaceFile = (file, text) => { files[file] = { text, etag: `"${++version}"` }; };
   replaceFile('inbox.txt', source);
-  const store = {
-    read: async () => decodeJournal(JSON.parse(head)),
-    async compareAndWrite(expected, next) {
-      const current = decodeJournal(JSON.parse(head));
-      if ((current?.revision ?? null) !== expected) return { saved: false, current };
-      head = JSON.stringify(next);
-      return { saved: true, current: decodeJournal(JSON.parse(head)) };
-    },
-  };
+  let lostListWrite = false;
   const dav = async (request) => {
     const saved = files[request.file];
     if (request.method === 'GET') return request.etag === saved.etag ? { status: 304 } : { status: 200, ...saved };
     if (request.etag !== saved.etag) return { status: 412 };
     replaceFile(request.file, request.body);
+    if (lostListWrite) { lostListWrite = false; throw new Error('List write response lost'); }
     return { status: 204 };
   };
   const remoteEvents = new Map();
@@ -97,12 +105,48 @@ async function fixture(source = inbox) {
     assert.equal((await store.compareAndWrite(current.revision, next)).saved, true);
     return next;
   };
-  await openDavJournal(store, davAccount, files);
-  return { store, dav, files, replaceFile, remoteEvents, cachedEvents, addEvent, advance, sync, save,
+  await open(store, davAccount, files);
+  return { store, dav, calendar, files, replaceFile, remoteEvents, cachedEvents, addEvent, advance, sync, save,
     hide: () => { calendar.account = { ...account, calendars: account.calendars.map((entry) => ({ ...entry, visible: false })) }; },
     failCreate: (value) => { failCreate = value; }, loseCreate: () => { lostCreate = true; }, loseDelete: () => { lostDelete = true; },
+    loseListWrite: () => { lostListWrite = true; },
     loseUpdate: () => { lostUpdate = true; } };
 }
+
+test('a restarted app resumes a saved transfer and an independent pending edit from the journal', async () => {
+  const baseline = process.env.PLAINDO_TEST_APP_UPGRADE_FROM;
+  const [{ beginMoveToCalendar: begin }, { decodeJournal: decode, journalChange: queue },
+    { syncCalendarTransfers: advance }, { openDavJournal: open }] = baseline
+    ? await Promise.all(['application/calendarTransfers.ts', 'repository/localJournal.ts',
+      'sync/calendarTransfers.ts', 'sync/webdav/sync.ts'].map((path) => import(pathToFileURL(join(baseline, 'src', path)).href)))
+    : [{ beginMoveToCalendar }, { decodeJournal, journalChange }, { syncCalendarTransfers }, { openDavJournal }];
+  const f = await fixture(inbox, memoryJournal('null', decode), open);
+  const original = readRecords((await f.store.read()).snapshot.collection)[0];
+  const draft = { ...emptyEventDraft(day, collection), title: 'Move across restart', allDay: true };
+  await f.save((current) => begin(current, account, original, 'outgoing', draft));
+  f.loseCreate();
+  assert.deepEqual(await advance(f.store, f.dav, f.calendar, () => {}), []);
+  await f.save((current) => queue(current, {
+    ...current.snapshot, collection: { ...current.snapshot.collection, 'reference.txt': 'Independent pending edit' },
+  }, 'edit'));
+  assert.equal(f.remoteEvents.size, 1);
+  assert.equal(f.files['inbox.txt'].text, inbox);
+  assert.equal(f.files['reference.txt'].text, '');
+
+  const restarted = memoryJournal(f.store.serialize());
+  const saved = await restarted.read();
+  assert.ok(saved.calendarTransfers[0].removal);
+  assert.ok(saved.pending.length > 0);
+  await syncCollection(restarted, f.dav, () => {},
+    (current, operations) => verifyCalendarDestinations(current, operations, f.calendar, f.dav));
+  assert.deepEqual(await syncCalendarTransfers(restarted, f.dav, f.calendar, () => {}), []);
+  const completed = await restarted.read();
+  assert.deepEqual(completed.calendarTransfers, []);
+  assert.deepEqual(completed.pending, []);
+  assert.equal(f.files['inbox.txt'].text, '');
+  assert.equal(f.files['reference.txt'].text, 'Independent pending edit');
+  assert.equal(f.remoteEvents.size, 1);
+});
 
 test('list removal waits for the same calendar event and rechecks intervening WebDAV relationships', async () => {
   const f = await fixture();
@@ -140,21 +184,83 @@ test('calendar removal waits for confirmed WebDAV and recovers after a lost resp
   const description = listDraftForEvent(event);
   const raw = draftRecordLine('', description, {}, day);
   assert.doesNotMatch(raw, /09h00|2027-03-27 ·/);
-  await f.save((current) => beginMoveToList(current, account, event, 'incoming', 'reference.txt', raw, {}, [], true));
+  const pending = await f.save((current) => beginMoveToList(current, account, event, 'incoming', 'reference.txt', raw, {}, [], true));
+  assert.equal(pending.calendarTransfers[0].id, 'incoming');
+  assert.equal(pending.calendarTransfers[0].record.raw, raw);
   await f.advance();
   assert.ok(f.remoteEvents.has(event.source.url));
   assert.equal(f.files['reference.txt'].text, '');
   f.hide();
-  await f.sync();
+  f.loseListWrite();
+  await assert.rejects(f.sync, /List write response lost/);
+  assert.equal(f.files['reference.txt'].text, raw);
+  await f.advance();
+  assert.ok(f.remoteEvents.has(event.source.url));
+  const restarted = memoryJournal(f.store.serialize());
+  const advance = () => syncCalendarTransfers(restarted, f.dav, f.calendar, () => {});
+  await syncCollection(restarted, f.dav, () => {},
+    (current, operations) => verifyCalendarDestinations(current, operations, f.calendar, f.dav));
   f.loseDelete();
-  assert.match((await f.advance()).join(' '), /Response lost/);
+  assert.match((await advance()).join(' '), /Response lost/);
   assert.equal(f.remoteEvents.has(event.source.url), false);
   assert.equal(f.cachedEvents.has(event.source.url), true);
-  assert.equal((await f.store.read()).calendarTransfers.length, 1);
-  await f.advance();
+  assert.equal((await restarted.read()).calendarTransfers.length, 1);
+  assert.deepEqual(await advance(), []);
   assert.equal(f.cachedEvents.has(event.source.url), false);
+  assert.deepEqual((await restarted.read()).calendarTransfers, []);
+  assert.equal(f.files['reference.txt'].text, raw);
+});
+
+test('a calendar move leaves an identical destination and its source untouched', async () => {
+  const f = await fixture();
+  const event = f.addEvent('event');
+  f.replaceFile('reference.txt', 'Converted');
+  await f.sync();
+  await assert.rejects(() => f.save((current) =>
+    beginMoveToList(current, account, event, 'incoming', 'reference.txt', 'Converted', {}, [], true)),
+    /An identical record already exists/);
+  assert.equal(f.files['reference.txt'].text, 'Converted');
+  assert.ok(f.remoteEvents.has(event.source.url));
+  const current = await f.store.read();
+  assert.equal(current.calendarTransfers, undefined);
+  assert.deepEqual(current.pending, []);
+});
+
+test('keeping an identical WebDAV record in a conflict does not confirm the calendar move', async () => {
+  const f = await fixture();
+  const event = f.addEvent('event');
+  await f.save((current) => beginMoveToList(current, account, event, 'incoming', 'reference.txt', 'Converted', {}, [], true));
+  f.replaceFile('reference.txt', 'Converted');
+  await f.sync();
+  const conflict = await f.store.read();
+  assert.equal(conflict.webdav.conflict.file, 'reference.txt');
+  const review = await reviewConflict(conflict, f.dav);
+  await saveConflictResolution(f.store, f.dav, review, { kind: 'server' });
+  await assert.rejects(f.sync, /An identical record already exists on WebDAV/);
+  assert.deepEqual(await f.advance(), []);
+  assert.ok(f.remoteEvents.has(event.source.url));
+  assert.equal(f.files['reference.txt'].text, 'Converted');
+});
+
+test('a saved calendar move that used a legacy record ID can still finish', async () => {
+  const f = await fixture();
+  const event = f.addEvent('event');
+  const raw = 'Converted id:legacy-incoming';
+  await f.save((current) => {
+    const saved = journalChange(current, {
+      ...current.snapshot, collection: { ...current.snapshot.collection, 'reference.txt': raw }, undo: null,
+    }, 'edit');
+    return { ...saved, calendarTransfers: [{
+      id: 'legacy-incoming', direction: 'to-list', addition: saved.revision, sourceTag: event.source.etag,
+      account: { endpoint: account.endpoint, username: account.username }, title: 'Converted',
+      record: { file: 'reference.txt', raw }, event: event.source,
+    }] };
+  });
+  await f.sync();
+  assert.deepEqual(await f.advance(), []);
+  assert.equal(f.files['reference.txt'].text, raw);
+  assert.equal(f.remoteEvents.has(event.source.url), false);
   assert.deepEqual((await f.store.read()).calendarTransfers, []);
-  assert.equal(f.files['reference.txt'].text.split('id:incoming').length, 2);
 });
 
 test('a stopped transfer after a failed create has no separate event write to resume', async () => {

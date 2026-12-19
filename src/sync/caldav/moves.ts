@@ -2,11 +2,11 @@
 import ICAL from 'ical.js';
 import { parseCalendar } from '../../calendar/events.ts';
 import { isAndroidCalendarAddress, matchesAndroidWrite } from '../../calendar/androidEvents.ts';
-import { syncCalendarMove as syncMove } from 'caldav-core/moves';
-import type { CalendarWritePolicy } from 'caldav-core/offline';
+import { syncCalendarMove as syncMove } from '@plaindo/dav-core/moves';
+import type { CalendarWritePolicy } from '@plaindo/dav-core/offline';
 
-export { canMoveCalendarEvent } from 'caldav-core/moves';
-export type { CalendarMove } from 'caldav-core/moves';
+export { canMoveCalendarEvent } from '@plaindo/dav-core/moves';
+export type { CalendarMove } from '@plaindo/dav-core/moves';
 
 const androidWritePolicy: CalendarWritePolicy = (calendar) => isAndroidCalendarAddress(calendar)
   ? { matchesWrite: matchesAndroidWrite, versionOnly: true }

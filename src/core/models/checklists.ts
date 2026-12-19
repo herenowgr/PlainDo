@@ -1,2 +1,2 @@
 // SPDX-License-Identifier: MIT
-export * from '../../../packages/gtdtxt-core/src/models/checklists.ts';
+export * from '@plaindo/gtdtxt-core/models/checklists';

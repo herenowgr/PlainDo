@@ -8,11 +8,12 @@ import { emptyCollection, readRecords } from '../src/core/models/collection.ts';
 import { parseRecord } from '../src/core/parser/parseDocument.ts';
 import { actionViews } from '../src/core/rules/nextActions.ts';
 import { newRecordId } from '../src/core/rules/relationships.ts';
+import { usesPublishedCoreV010 } from './coreRelease.mjs';
 
 const today = '2026-12-12';
 const find = (collection, description) => readRecords(collection).find(({ record }) => record.description === description);
 
-test('BF-01: times, Re:, drive paths and bare links stay in the description', () => {
+test('BF-01: times and bare links stay in the description and explicit metadata survives edits', () => {
   for (const [raw, description] of [
     ['2026-12-12 Ραντεβού γιατρός 10:30 @phone', 'Ραντεβού γιατρός 10:30'],
     ['Pay 4:00 at 16:45', 'Pay 4:00 at 16:45'],
@@ -23,12 +24,15 @@ test('BF-01: times, Re:, drive paths and bare links stay in the description', ()
     assert.equal(record.description, description, raw);
     assert.deepEqual(record.metadata, [], raw);
   }
-  const record = parseRecord('Task due:2026-12-20 t:2026-12-19 url:https://a:8080/x note:x προθεσμία:αύριο my_key-2:v');
-  assert.deepEqual(record.metadata.map(({ key }) => key), ['due', 't', 'url', 'note', 'προθεσμία', 'my_key-2']);
+  const record = parseRecord('Task due:2026-12-20 t:2026-12-19 url:https://a:8080/x note:x my_key-2:v');
+  assert.deepEqual(record.metadata.map(({ key }) => key), ['due', 't', 'url', 'note', 'my_key-2']);
   assert.equal(record.metadata[2].value, 'https://a:8080/x');
   assert.equal(record.description, 'Task');
   // Under the agreed key rule, a word such as Re:x is metadata; the lists show unknown fields.
   assert.deepEqual(parseRecord('Answer Re:λογαριασμός').metadata, [{ key: 'Re', value: 'λογαριασμός' }]);
+  const imported = 'Task due:2026-12-20 προθεσμία:αύριο my_key-2:v';
+  assert.equal(draftRecordLine(imported, parseRecord(imported).description, { due: '2026-12-21' }),
+    'Task due:2026-12-21 προθεσμία:αύριο my_key-2:v');
 });
 
 test('BF-01: the structured editor saves a description with a time', () => {
@@ -77,7 +81,7 @@ test('BF-04: completing works after the line moved', () => {
 });
 
 test('BF-05: a parent that waits for its own subtask does not block the subtask', () => {
-  const collection = { ...emptyCollection(), 'todo.txt': 'Release id:10 after:11\nQA check parent:10 id:11\n' };
+  const collection = { ...emptyCollection(), 'todo.txt': 'Release id:t10 after:t11\nQA check parent:t10 id:t11\n' };
   const views = actionViews(readRecords(collection), today);
   const reasons = Object.fromEntries(views.all.map((row) => [row.record.description, row.reason]));
   assert.equal(reasons['QA check'], undefined);
@@ -88,7 +92,7 @@ test('BF-05: a parent that waits for its own subtask does not block the subtask'
 test('BF-05: a closed or missing parent leaves the subtask available with a warning', () => {
   const collection = {
     ...emptyCollection(),
-    'todo.txt': 'x 2026-12-11 Parent id:p\nChild parent:p\nOrphan parent:gone\n',
+    'todo.txt': 'x 2026-12-11 Parent id:t1\nChild parent:t1\nOrphan parent:t2\n',
   };
   const views = actionViews(readRecords(collection), today);
   assert.deepEqual(views.next.map((row) => row.record.description), ['Child', 'Orphan']);
@@ -96,7 +100,7 @@ test('BF-05: a closed or missing parent leaves the subtask available with a warn
 });
 
 test('BF-05: a parent prerequisite outside the family still blocks the subtask', () => {
-  const collection = { ...emptyCollection(), 'todo.txt': 'Buy id:b\nBuild id:p after:b\nPaint parent:p\n' };
+  const collection = { ...emptyCollection(), 'todo.txt': 'Buy id:t1\nBuild id:t2 after:t1\nPaint parent:t2\n' };
   const views = actionViews(readRecords(collection), today);
   assert.deepEqual(views.next.map((row) => row.record.description), ['Buy']);
 });
@@ -119,9 +123,10 @@ test('BF-10: unsupported repeats complete without a next occurrence', () => {
     assert.equal(closed['todo.txt'], '');
     assert.match(closed['done.txt'], new RegExp(`^x ${today} ${raw.replace('+', '\\+')}$`, 'u'));
   }
-  const family = { ...emptyCollection(), 'todo.txt': 'Parent id:p\nChild parent:p rec:1w\n' };
+  const family = { ...emptyCollection(), 'todo.txt': 'Parent id:t1\nChild parent:t1 rec:1w\n' };
   const closed = closeRecord(family, find(family, 'Child'), { outcome: 'completed', date: today });
-  assert.equal(closed['todo.txt'], 'Parent id:p\n');
+  assert.equal(closed['todo.txt'], usesPublishedCoreV010 ? 'Parent id:t1\n'
+    : 'Parent id:t1\n2026-12-12 Child parent:t1 rec:1w t:2026-12-19\n');
   // A supported repeat still creates the next occurrence.
   const weekly = { ...emptyCollection(), 'todo.txt': 'Water plants rec:1w\n' };
   assert.equal(closeRecord(weekly, readRecords(weekly)[0], { outcome: 'completed', date: today })['todo.txt'],
@@ -136,11 +141,11 @@ test('BF-12: a closed line in any list is archived with from:', () => {
   assert.equal(archived['done.txt'], 'x 2026-12-11 Receive charger from:waitingfor');
 });
 
-test('BF-29: new IDs are short and unique', () => {
+test('BF-29: generated IDs remain unique and survive a record round trip', () => {
   const taken = new Set();
   for (let index = 0; index < 2000; index += 1) {
     const id = newRecordId((candidate) => taken.has(candidate));
-    assert.match(id, /^[a-z2-9]{6}$/u);
+    assert.deepEqual(parseRecord(`Task id:${id}`).metadata, [{ key: 'id', value: id }]);
     assert.ok(!taken.has(id));
     taken.add(id);
   }

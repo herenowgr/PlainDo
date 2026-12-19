@@ -1,2 +1,2 @@
 // SPDX-License-Identifier: MIT
-export * from 'caldav-core/calendars';
+export * from '@plaindo/dav-core/calendars';

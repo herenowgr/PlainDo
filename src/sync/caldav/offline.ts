@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 import { isAndroidCalendarAddress, matchesAndroidWrite } from '../../calendar/androidEvents.ts';
-import { flushCalendarChanges as flush, syncCalendarCache as sync } from 'caldav-core/offline';
-import type { CalendarWritePolicy } from 'caldav-core/offline';
+import { flushCalendarChanges as flush, syncCalendarCache as sync } from '@plaindo/dav-core/offline';
+import type { CalendarWritePolicy } from '@plaindo/dav-core/offline';
 
-export * from 'caldav-core/offline';
+export * from '@plaindo/dav-core/offline';
 
 const androidWritePolicy: CalendarWritePolicy = (calendar) => isAndroidCalendarAddress(calendar)
   ? { matchesWrite: matchesAndroidWrite, versionOnly: true }

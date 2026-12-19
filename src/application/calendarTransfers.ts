@@ -16,10 +16,10 @@ import { applyChanges } from './collectionEdits.ts';
 import { saveRecord } from './recordEditor.ts';
 import type { EditableFile, RelationshipDraft } from './recordEditor.ts';
 
-import { listDraftForEvent as describeCalendarEvent, transferableRecord, transferListDestinations } from 'caldav-core/transfers';
-import { isStrongEtag } from 'caldav-core/etag';
+import { listDraftForEvent as describeCalendarEvent, matchingRecord, transferableRecord, transferListDestinations } from '@plaindo/gtdtxt-dav';
+import { isStrongEtag } from '@plaindo/dav-core/etag';
 
-export { calendarFieldLoss, eventDraftForRecord, transferableRecord, transferListDestinations } from 'caldav-core/transfers';
+export { calendarFieldLoss, eventDraftForRecord, transferableRecord, transferListDestinations } from '@plaindo/gtdtxt-dav';
 
 export function listDraftForEvent(event: CalendarOccurrence) {
   return describeCalendarEvent(event, { includeSchedule: false });
@@ -103,20 +103,22 @@ export function beginMoveToList(journal: JournalDocument, account: CalendarAccou
   if (transfers.some((item) => item.event.url === url && sameTransferAccount(account, item.account))) {
     throw new Error('This event already has a pending transfer.');
   }
-  if (parseRecord(raw)?.metadata.some(({ key }) => key === 'id')) throw new Error('The transfer assigns its own record ID.');
-  const destinationRaw = `${raw.trimEnd()} id:${id}`;
-  const collection = saveRecord(journal.snapshot.collection, { destination, raw: destinationRaw, links, newProjects });
-  const lines = parseDocument(collection[destination]).lines;
-  const saved = lines.find(({ record }) => record?.metadata.some(({ key, value }) => key === 'id' && value === id));
-  if (!saved) throw new Error('The destination record could not be identified.');
+  if (parseRecord(raw)?.metadata.some(({ key }) => key === 'id')) throw new Error('Remove the record ID before moving this event.');
+  const collection = saveRecord(journal.snapshot.collection, { destination, raw: raw.trimEnd(), links, newProjects });
+  const saved = parseDocument(collection[destination]).lines.at(-1);
+  if (!saved?.record) throw new Error('The destination record could not be identified.');
+  const record = { file: destination, raw: saved.raw };
+  if (matchingRecord(journal.snapshot.collection[destination], { record })) {
+    throw new Error('An identical record already exists. Change the destination text and try again.');
+  }
   const next = journalChange(journal, { ...journal.snapshot, collection, undo: null }, 'edit');
   const transfer: CalendarTransfer = {
     id, direction: 'to-list', addition: next.revision,
     // Older clients must never interpret an occurrence move as permission to delete the whole series.
     sourceTag: updatedSeries ? '' : etag,
     ...(updatedSeries ? { occurrence: { etag, data: updatedSeries } } : {}),
-    account: { endpoint: account.endpoint, username: account.username }, title: saved.record?.description ?? source.title,
-    record: { file: destination, raw: saved.raw }, event: { calendar, url, data },
+    account: { endpoint: account.endpoint, username: account.username }, title: saved.record.description,
+    record, event: { calendar, url, data },
   };
   return { ...next, calendarTransfers: [...transfers, transfer] };
 }

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CalDavError, calendarOccurrences, calendarSearchEntries, changeCalendarEvent, createCalendarEvent,
-  discoverCalendars, fetchCalendarEvents } from 'caldav-core';
+  discoverCalendars, fetchCalendarEvents } from '@plaindo/dav-core';
 
 const base = 'https://calendar.example.test';
 const endpoint = base + '/dav/';

@@ -5,7 +5,7 @@ import type { Collection, LocatedRecord } from '../../core/models/collection.ts'
 import { collectionFiles } from '../../core/models/document.ts';
 import type { CollectionFile } from '../../core/models/document.ts';
 import { parseDocument } from '../../core/parser/parseDocument.ts';
-import { dependencyIds, indexIdentities, metadataValues, newRecordId } from '../../core/rules/relationships.ts';
+import { dependencyIds, indexIdentities, metadataValues, newActionId } from '../../core/rules/relationships.ts';
 import { rewriteTokens } from '../../core/serializer/recordText.ts';
 import { advanceJournal } from '../../repository/localJournal.ts';
 import type { JournalDocument, JournalStore } from '../../repository/localJournal.ts';
@@ -88,8 +88,7 @@ function duplicateCandidate(versions: Version[], remote: Collection, local: Coll
   if ([original, server.record, device.record].some((record) => record.status !== 'open' || record.projects.length ||
     record.metadata.some(({ key }) => !safeFields.has(key)))) return;
   if ([...remoteRows, ...localRows].some((row) => metadataValues(row, 'parent').includes(id) || dependencyIds(row).includes(id))) return;
-  const taken = new Set([...remoteRows, ...localRows].flatMap((row) => metadataValues(row, 'id')));
-  return { file: version.file, id, raw: device.raw, newId: newRecordId((candidate) => taken.has(candidate)) };
+  return { file: version.file, id, raw: device.raw, newId: newActionId([...remoteRows, ...localRows]) };
 }
 
 export async function reviewConflict(journal: JournalDocument, transport: DavTransport): Promise<ConflictReview> {

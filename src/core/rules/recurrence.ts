@@ -1,2 +1,2 @@
 // SPDX-License-Identifier: MIT
-export * from '../../../packages/gtdtxt-core/src/rules/recurrence.ts';
+export * from '@plaindo/gtdtxt-core/rules/recurrence';

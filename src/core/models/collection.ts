@@ -1,2 +1,2 @@
 // SPDX-License-Identifier: MIT
-export * from '../../../packages/gtdtxt-core/src/models/collection.ts';
+export * from '@plaindo/gtdtxt-core/models/collection';

@@ -21,17 +21,11 @@ try {
     const source = await realpath(join(root, 'node_modules', name));
     const destination = join(modules, name);
     const manifest = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'));
-    if (name === 'caldav-core' || name === 'gtdtxt-core') {
-      await mkdir(destination);
-      await cp(join(source, 'package.json'), join(destination, 'package.json'));
-      await cp(join(source, 'dist'), join(destination, 'dist'), { recursive: true });
-    } else {
-      await cp(source, destination, { recursive: true, dereference: true });
-    }
+    await cp(source, destination, { recursive: true, dereference: true });
     for (const dependency of Object.keys(manifest.dependencies ?? {})) await stage(dependency);
   }
 
-  await stage('caldav-core');
+  await stage('@plaindo/dav-core');
   await cp(join(root, 'tests', 'caldavCore.test.mjs'), join(isolated, 'caldavCore.test.mjs'));
   const childEnv = { ...process.env };
   delete childEnv.NODE_OPTIONS;

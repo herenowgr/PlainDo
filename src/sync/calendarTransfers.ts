@@ -8,7 +8,7 @@ import { sameTransferAccount } from '../core/models/calendarTransfer.ts';
 import type { CalendarTransfer } from '../core/models/calendarTransfer.ts';
 import { collectionFiles } from '../core/models/document.ts';
 import type { Collection } from '../core/models/collection.ts';
-import { matchingRecord, checkRemovedRecord, transferableRecord, matchesTransferDestination, confirmCalendarDestination, removeVerifiedCalendarSource } from 'caldav-core/transfers';
+import { matchingRecord, checkRemovedRecord, transferableRecord, matchesTransferDestination, confirmCalendarDestination, removeVerifiedCalendarSource } from '@plaindo/gtdtxt-dav';
 import { parseRecord } from '../core/parser/parseDocument.ts';
 import { advanceJournal } from '../repository/localJournal.ts';
 import type { JournalDocument, JournalStore } from '../repository/localJournal.ts';
@@ -132,7 +132,20 @@ export async function verifyCalendarDestinations(
   journal: JournalDocument, operations: readonly number[], destinationFor: CalendarDestination, dav: DavTransport,
 ) {
   for (const transfer of journal.calendarTransfers ?? []) {
-    if (transfer.direction !== 'to-calendar' || transfer.removal === undefined || !operations.includes(transfer.removal)) continue;
+    if (transfer.direction === 'to-list') {
+      if (!operations.includes(transfer.addition) || parseRecord(transfer.record.raw)?.metadata.some(({ key }) => key === 'id')) continue;
+      const { resolution, plan } = journal.webdav ?? {};
+      const writes = resolution?.operations.includes(transfer.addition) ? resolution.writes
+        : plan?.operation === transfer.addition ? plan.writes : undefined;
+      const observed = writes?.find(({ file }) => file === transfer.record.file)?.observed;
+      // A retry can confirm its saved write using the original plan. A line already present
+      // before the write or conflict resolution cannot prove that the transfer created it.
+      if (observed && matchingRecord(observed.text, transfer)) {
+        throw new Error('An identical record already exists on WebDAV. Stop the transfer to keep the original event.');
+      }
+      continue;
+    }
+    if (transfer.removal === undefined || !operations.includes(transfer.removal)) continue;
     const calendar = calendarFor(destinationFor, transfer);
     if (!calendar) {
       throw new Error('Reconnect the calendar account before removing the original list record.');

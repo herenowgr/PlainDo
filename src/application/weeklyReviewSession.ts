@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 import { isCalendarDate } from '../core/models/collection.ts';
+import { isWeeklyReviewOccurrenceKey } from '../core/models/weeklyReview.ts';
 import type { weeklyReview } from '../core/models/weeklyReview.ts';
 import { checklistItems, weeklyReviewTemplate } from '../core/models/checklists.ts';
-import { decodeWeeklyChecklistReceipt, weeklyChecklistReceiptPath } from '../../packages/gtdtxt-core/src/writing/weeklyReviewChecklist.ts';
+import { decodeWeeklyChecklistReceipt, weeklyChecklistReceiptPath } from '@plaindo/gtdtxt-core/writing/weeklyReviewChecklist';
 import { checkItem, readChecklist, samplePath } from './checklists.ts';
 import type { ChecklistFiles, ChecklistText } from './checklists.ts';
 import { prepareWeeklyChecklist } from './weeklyReview.ts';
@@ -25,8 +26,7 @@ export async function readReviewSession(files: ChecklistFiles): Promise<ReviewSe
   const session: ReviewSession | null = JSON.parse(text);
   if (session !== null && (!/^[a-f0-9]{32}$/u.test(session.run) || typeof session.started !== 'string' ||
       !isCalendarDate(session.started) || (session.finishing !== undefined && session.finishing !== true) ||
-      (session.preserveChecks !== undefined && session.preserveChecks !== true) || (session.occurrence !== undefined &&
-        (typeof session.occurrence !== 'string' || !/^[a-z0-9]{6}:\d{4}-\d{2}-\d{2}$/u.test(session.occurrence))))) {
+      (session.preserveChecks !== undefined && session.preserveChecks !== true) || (session.occurrence !== undefined && !isWeeklyReviewOccurrenceKey(session.occurrence)))) {
     throw new Error('Could not read the open Weekly Review.');
   }
   return { etag, session };

@@ -78,7 +78,8 @@ export function RecordEditor({
   onSave: (raw: string, removeIncompatible: boolean, links: RelationshipDraft, staged: AttachmentUpload[], newProjects: readonly string[], confirmedCalendarFields: boolean) => void;
 }) {
   const original = item?.raw ?? seedRaw ?? '';
-  const initialRecord = item?.record ?? (seedRaw ? parseRecord(seedRaw) : null);
+  const sourceFile = item?.file ?? destination;
+  const initialRecord = item?.record ?? (seedRaw ? parseRecord(seedRaw, sourceFile) : null);
   const [description, setDescription] = useState(draft ?? initialRecord?.description ?? '');
   const [fields, setFields] = useState<Fields>({});
   const [energy, setEnergy] = useState<EnergyContext | ''>();
@@ -120,7 +121,7 @@ export function RecordEditor({
   const checklists = useContext(ChecklistsContext);
   const moving = !!item && item.file !== destination;
   const name = listNames[destination];
-  const candidate = raw === undefined ? item?.record ?? null : parseRecord(raw);
+  const candidate = raw === undefined ? item?.record ?? null : parseRecord(raw, destination);
   const incompatible = moving ? incompatibleFields(candidate, destination) : [];
   const originalContexts = initialRecord?.contexts ?? (initialContext ? [initialContext] : []);
   const projects = new Set(records.filter(({ file, record }) => file === 'projects.txt' && record.status === 'open' && record.projects[0])
@@ -161,7 +162,7 @@ export function RecordEditor({
         ? draftActionContexts(originalContexts, fields.contexts, energy)
         : getValue(field);
     }
-    return draftRecordLine(original, description, active, item ? undefined : today);
+    return draftRecordLine(original, description, active, item ? undefined : today, sourceFile);
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -170,7 +171,7 @@ export function RecordEditor({
       setFieldError(undefined);
       const next = raw ?? line();
       if (initialProject) {
-        const tags = parseRecord(next)?.projects ?? [];
+        const tags = parseRecord(next, destination)?.projects ?? [];
         if (tags.length !== 1 || tags[0] !== initialProject) {
           throw new Error(`Keep +${initialProject} as the only project tag for this item.`);
         }
@@ -227,7 +228,7 @@ export function RecordEditor({
       const tag = projectSuggestion(name);
       if (!tag || !projectDescription.trim()) throw new Error('Enter a project name and description.');
       if (projects.has(tag) || Object.hasOwn(newProjects, tag)) throw new Error('That project tag is already in use.');
-      const project = draftRecordLine('', projectDescription, { projects: tag }, today);
+      const project = draftRecordLine('', projectDescription, { projects: tag }, today, 'projects.txt');
       setNewProjects((previous) => ({ ...previous, [tag]: project }));
       if (!projectTags.includes(tag)) updateTags('projects', [...projectTags, tag]);
     } else {
