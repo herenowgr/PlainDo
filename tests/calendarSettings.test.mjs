@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calendarAccountLabel, calendarColorsInUse, calendarDisplayColor, canWriteCalendar, combineCalendarAccounts, mergeDiscoveredCalendars, updateCalendarSettings } from '../src/calendar/calendars.ts';
-import { calendarEventTransport } from '../src/platform/caldav.ts';
+import { calendarEventTransport, connectCalendars } from '../src/platform/caldav.ts';
 
 const calendar = (name, access, visible = true) => ({ url: `https://test.invalid/calendars/${name}/`, name, access, visible });
 
@@ -61,12 +61,45 @@ test('native CalDAV requests map an older collection spelling without changing e
     } },
   } });
   t.after(() => originalWindow ? Object.defineProperty(globalThis, 'window', originalWindow) : delete globalThis.window);
-  const transport = calendarEventTransport({ id: 'test', revision: '1', calendars: [chosen] });
+  const transport = calendarEventTransport({ id: 'test', revision: '1', endpoint: chosen.url, calendars: [chosen] });
   await transport({ calendar: previous, url: previous, method: 'REPORT', body: 'query' });
+  await transport({ calendar: previous, url: resource, method: 'PUT', body: 'event', create: true });
   await transport({ calendar: previous, url: resource, method: 'DELETE', etag: '"original"' });
-  assert.deepEqual(requests.map(({ calendar, url, method, etag }) => [calendar, url, method, etag]), [
-    [chosen.url, chosen.url, 'REPORT', undefined], [chosen.url, resource, 'DELETE', '"original"'],
+  assert.deepEqual(requests.map(({ calendar, url, method, etag, create }) => [calendar, url, method, etag, create]), [
+    [chosen.url, chosen.url, 'REPORT', undefined, undefined],
+    [chosen.url, resource, 'PUT', undefined, true],
+    [chosen.url, resource, 'DELETE', '"original"', false],
   ]);
+});
+
+test('CalDAV discovery preserves redirects and the native connection candidate through the shared client', async (t) => {
+  const endpoint = 'https://test.invalid/start/';
+  const finalUrl = 'https://test.invalid/calendar/';
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const seen = [];
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    __TAURI_INTERNALS__: { invoke: async (command, { payload }) => {
+      assert.equal(command, 'caldav_native');
+      if (payload.action === 'prepare') return { endpoint, candidate: 'fixture' };
+      assert.equal(payload.candidate, 'fixture');
+      if (payload.action === 'cancel') return;
+      assert.equal(payload.action, 'propfind');
+      assert.match(payload.body, /<d:resourcetype\s*\/>/u);
+      seen.push([payload.url, payload.depth]);
+      if (payload.url === endpoint) return { status: 301, location: '/calendar/' };
+      assert.equal(payload.url, finalUrl);
+      return { status: 207, text: '<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">' +
+        '<d:response><d:href>/calendar/</d:href><d:propstat><d:prop><d:resourcetype><c:calendar/></d:resourcetype>' +
+        '</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>' };
+    } },
+  } });
+  t.after(() => originalWindow ? Object.defineProperty(globalThis, 'window', originalWindow) : delete globalThis.window);
+  const result = await connectCalendars({ url: endpoint, username: 'test', password: '' }, undefined, [], 0, async (settings) => {
+    assert.deepEqual(settings.calendars.map(({ url }) => url), [finalUrl]);
+    return null;
+  });
+  assert.equal(result, null);
+  assert.deepEqual(seen, [[endpoint, 0], [finalUrl, 0]]);
 });
 
 test('local read-only keeps calendars visible and excludes them from defaults and writing', () => {

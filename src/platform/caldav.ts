@@ -4,12 +4,13 @@ import { androidEventTransport } from './androidCalendar.ts';
 import { localEventTransport } from './localCalendar.ts';
 import { calendarCollectionKey, calendarColorsInUse, mergeDiscoveredCalendars, updateCalendarSettings } from '../calendar/calendars.ts';
 import type { CalendarAccount, CalendarCollection, CalendarSettings } from '../calendar/calendars.ts';
-import { discoverCalendars } from '../sync/caldav/discovery.ts';
+import { discoverCalendars, sameCalDavSite } from '../sync/caldav/discovery.ts';
 import type { CalendarTransport } from '../sync/caldav/discovery.ts';
 import type { EventTransport } from '../sync/caldav/events.ts';
 
 type StoredAccount = { id?: string; broken?: boolean; endpoint?: string; username?: string; revision?: string; settings?: CalendarSettings };
 type Saved = { id: string; revision: string };
+type NativeDavResponse = { status: number; text?: string; location?: string; etag?: string };
 
 async function native<T>(payload: Record<string, unknown>): Promise<T> {
   try { return await invoke<T>('caldav_native', { payload }); }
@@ -45,8 +46,25 @@ const saved = ({ id, revision }: CalendarAccount): Saved => {
   return { id, revision };
 };
 
-function transport(credentials: { candidate: string } | Saved): CalendarTransport {
-  return (request) => native({ ...request, ...credentials, action: 'propfind' });
+function fetchResponse({ status, text, location, etag }: NativeDavResponse) {
+  const headers = new Headers();
+  if (location) headers.set('Location', location);
+  if (etag) headers.set('ETag', etag);
+  return new Response(text ?? null, { status, headers });
+}
+
+function transport(endpoint: string, credentials: { candidate: string } | Saved): CalendarTransport {
+  return async (request) => {
+    const { createDavClient } = await import('@plaindo/dav-core');
+    const client = createDavClient(endpoint, {
+      allowOrigin: sameCalDavSite,
+      fetch: async (target, init) => fetchResponse(await native<NativeDavResponse>({
+        ...credentials, action: 'propfind', url: String(target),
+        depth: Number(new Headers(init?.headers).get('Depth')), body: init?.body,
+      })),
+    });
+    return client.calendarTransport(request);
+  };
 }
 
 async function save(settings: CalendarSettings, target?: Saved, candidate?: string) {
@@ -67,7 +85,7 @@ export async function connectCalendars(details: { url: string; username: string;
     if (others.some((other) => other.endpoint === endpoint && other.username === details.username.trim())) {
       throw new Error('This CalDAV account is already connected.');
     }
-    const discovered = await discoverCalendars(endpoint, transport({ candidate }));
+    const discovered = await discoverCalendars(endpoint, transport(endpoint, { candidate }));
     const calendars = withoutTaken(discovered, others);
     if (discovered.length && !calendars.length) throw new Error('These calendars are already connected through another account.');
     const sameAccount = previous?.endpoint === endpoint && previous.username === details.username.trim();
@@ -84,7 +102,7 @@ export async function connectCalendars(details: { url: string; username: string;
 }
 
 export async function refreshCalendars(current: CalendarAccount, others: readonly CalendarAccount[] = []) {
-  const calendars = withoutTaken(await discoverCalendars(current.endpoint, transport(saved(current))), others);
+  const calendars = withoutTaken(await discoverCalendars(current.endpoint, transport(current.endpoint, saved(current))), others);
   return save(mergeDiscoveredCalendars(calendars, current, calendarColorsInUse(others)), saved(current));
 }
 
@@ -93,10 +111,26 @@ export const disconnectCalendars = (current: CalendarAccount) => native({ action
 export const calendarEventTransport = (current: CalendarAccount): EventTransport =>
   current.provider === 'android' ? androidEventTransport(current)
     : current.provider === 'local' ? localEventTransport
-      : (request) => {
+      : async (request) => {
         const calendar = current.calendars.find(({ url }) =>
           calendarCollectionKey(url) === calendarCollectionKey(request.calendar))?.url ?? request.calendar;
         const url = (request.method === 'PROPFIND' || request.method === 'REPORT') && request.url === request.calendar
           ? calendar : request.url;
-        return native({ ...request, calendar, url, action: 'event-request', ...saved(current) });
+        const account = { action: 'event-request', ...saved(current), calendar };
+        // Keep large reports and raw iCalendar reads on the native response path.
+        if (request.method === 'REPORT' || request.method === 'GET') {
+          return native<NativeDavResponse>({ ...request, ...account, url });
+        }
+        const { createDavClient } = await import('@plaindo/dav-core');
+        const client = createDavClient(current.endpoint, {
+          allowOrigin: sameCalDavSite,
+          fetch: async (target, init) => {
+            const headers = new Headers(init?.headers);
+            return fetchResponse(await native<NativeDavResponse>({
+              ...account, url: String(target), method: init?.method, body: init?.body,
+              create: headers.get('If-None-Match') === '*', etag: headers.get('If-Match') ?? undefined,
+            }));
+          },
+        });
+        return client.eventTransport({ ...request, calendar, url });
       };
