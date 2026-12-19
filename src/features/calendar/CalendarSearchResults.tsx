@@ -20,6 +20,12 @@ export function useCalendarResults(account: CalendarAccount | undefined, sync: C
   return useMemo(() => searchCalendarEvents(index, query), [index, query]);
 }
 
+export function calendarSearchState(account: CalendarAccount, sync: CalendarSync) {
+  if (!sync.ready && (sync.busy || !sync.error)) return 'loading';
+  const hasCache = account.calendars.some(({ url, visible }) => visible && sync.cache.calendars.includes(url));
+  return !hasCache && sync.error ? 'unavailable' : 'ready';
+}
+
 export function CalendarSearchResults({ account, sync, rows, query, fallbackFocus }: {
   account: CalendarAccount;
   sync: CalendarSync;
@@ -28,11 +34,10 @@ export function CalendarSearchResults({ account, sync, rows, query, fallbackFocu
   fallbackFocus: () => void;
 }) {
   const [opened, setOpened] = useState<{ event: CalendarOccurrence; trigger: HTMLButtonElement }>();
-  const loading = sync.busy && !sync.ready;
-  const hasCache = account.calendars.some(({ url, visible }) => visible && sync.cache.calendars.includes(url));
+  const state = calendarSearchState(account, sync);
   const noResults = !query.trim() ? 'Enter a search term to find calendar events.'
-    : loading ? 'Opening saved calendar events…'
-    : !hasCache && sync.error ? 'No events from visible calendars are available on this device.'
+    : state === 'loading' ? 'Opening saved calendar events…'
+    : state === 'unavailable' ? 'No events from visible calendars are available on this device.'
     : 'No matching calendar events.';
 
   function close() {
@@ -42,7 +47,7 @@ export function CalendarSearchResults({ account, sync, rows, query, fallbackFocu
 
   return <section aria-labelledby="calendar-search-heading">
     <h2 id="calendar-search-heading">Calendar</h2>
-    {!rows.length ? <p className="empty" role={loading ? 'status' : undefined}>{noResults}</p> :
+    {!rows.length ? <p className="empty" role={state === 'loading' ? 'status' : undefined}>{noResults}</p> :
       <ul className="records calendar-event-list">
         {rows.map(({ event, calendar }) => {
           const color = calendarDisplayColor(calendar);

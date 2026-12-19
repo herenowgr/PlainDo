@@ -17,7 +17,7 @@ import type { CustomView, ViewFilters } from '../../core/rules/views.ts';
 import { searchTerms } from '../../core/rules/searchText.ts';
 import { recordKey } from '../../core/rules/relationships.ts';
 import { useCalendar } from '../calendar/CalendarContext.tsx';
-import { CalendarSearchResults, useCalendarResults } from '../calendar/CalendarSearchResults.tsx';
+import { CalendarSearchResults, calendarSearchState, useCalendarResults } from '../calendar/CalendarSearchResults.tsx';
 import { FilterFields, FilterPanel } from './ViewFilters.tsx';
 
 const icons = {
@@ -59,23 +59,32 @@ export function SearchScreen({ records, filters, today, source, onSource, onChan
       <ResultRows rows={group} onOpen={onOpen} />
     </section>;
   });
-  const calendarResults = account && calendar && selectedSource !== 'lists' && hasQuery &&
-    <CalendarSearchResults account={account} sync={calendar.sync} rows={events} query={query} fallbackFocus={() => search.current?.focus()} />;
+  const searchCalendar = account && calendar && selectedSource !== 'lists' && hasQuery
+    ? { account, sync: calendar.sync } : undefined;
+  const calendarResults = searchCalendar &&
+    <CalendarSearchResults {...searchCalendar} rows={events} query={query} fallbackFocus={() => search.current?.focus()} />;
+  const noDesktopMatches = rows.length === 0 && events.length === 0 &&
+    (!searchCalendar || calendarSearchState(searchCalendar.account, searchCalendar.sync) === 'ready');
   if (windowsDesktop) return <section className="query-screen desktop-search">
     <button type="button" className="text-button desktop-page-back" onClick={onBack}><ArrowLeft aria-hidden size={18} /> Back</button>
     <h1>Search</h1>
     <form className="desktop-search-form" role="search" onSubmit={(event) => {
       event.preventDefault();
       onSource('all');
-      onChange({ query: desktopQuery.trim() });
+      const term = desktopQuery.trim();
+      onChange(term ? { query: term } : {});
       search.current?.focus();
     }}>
       <label>{account ? 'Search lists and calendar' : 'Search lists'}
-        <input ref={search} type="search" value={desktopQuery} autoFocus onChange={(event) => setDesktopQuery(event.currentTarget.value)} />
+        <input ref={search} type="search" value={desktopQuery} autoFocus onChange={(event) => {
+          const value = event.currentTarget.value;
+          setDesktopQuery(value);
+          if (!value && query) onChange({});
+        }} />
       </label>
       <button type="submit" className="primary">Search</button>
     </form>
-    {hasQuery && (rows.length === 0 && !account
+    {hasQuery && (noDesktopMatches
       ? <p role="status" className="desktop-search-empty">No matching items.</p>
       : <>{groups}{calendarResults}</>)}
   </section>;
