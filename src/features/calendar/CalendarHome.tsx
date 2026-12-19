@@ -10,6 +10,7 @@ import { connectionProblemKind } from '../../sync/connectionStatus.ts';
 import { createAndroidCalendar, discoverAndroidCalendars, disconnectAndroidCalendar, openAndroidCalendarSettings,
   requestAndroidCalendarPermissions, saveAndroidCalendar, supportsAndroidCalendar } from '../../platform/androidCalendar.ts';
 import { CalendarMoveStatus, CalendarSyncStatus } from './CalendarSyncPanel.tsx';
+import { DesktopCalendarVisibility } from './CalendarVisibility.tsx';
 import { useCalendar } from './CalendarContext.tsx';
 import type { CalendarSource } from './CalendarContext.tsx';
 import { Select } from '../../design/Select.tsx';
@@ -36,6 +37,7 @@ export function CalendarHome({ settings = false, shortcutClose, reviewRange, con
   const [dialog, setDialog] = useState<{ screen: 'connect' | 'manage'; source?: string; adding?: boolean }>();
   const [showEvents, setShowEvents] = useState(false);
   const [eventMode, setEventMode] = useState<'day' | 'month'>(windowsDesktop ? 'day' : 'month');
+  const [defaultDraft, setDefaultDraft] = useState<string>();
   const [defaultBusy, setDefaultBusy] = useState(false);
   const [defaultProblem, setDefaultProblem] = useState('');
   const trigger = useRef<HTMLButtonElement>(null);
@@ -93,14 +95,28 @@ export function CalendarHome({ settings = false, shortcutClose, reviewRange, con
       calendars: source.account.calendars.filter((entry) => entry.visible && canWriteCalendar(entry)) }] : [])
       .filter(({ calendars }) => calendars.length);
     const several = sources.filter((source) => source.account).length > 1;
+    const savedDefault = account?.defaultCalendar ?? '';
+    const selectedDefault = windowsDesktop && defaultDraft &&
+      writable.some(({ calendars }) => calendars.some(({ url }) => url === defaultDraft)) ? defaultDraft : savedDefault;
     const chooseDefault = (url: string) => {
       const owner = calendar.sourceFor(url);
       if (!owner?.account || defaultBusy) return;
       setDefaultBusy(true);
       setDefaultProblem('');
       void calendar.saveCalendars(owner, owner.account.calendars, url)
+        .then(() => setDefaultDraft(undefined))
         .catch((failure) => setDefaultProblem(message(failure))).finally(() => setDefaultBusy(false));
     };
+    const defaultControl = <label className="calendar-default-field">Default calendar
+      <Select label="Default calendar" value={selectedDefault} busy={defaultBusy}
+        disabled={defaultBusy || !writable.length} onChange={windowsDesktop ? setDefaultDraft : chooseDefault}>
+        {!writable.length && <option value="">No writable calendar selected</option>}
+        {several ? writable.map(({ source, calendars }) => <optgroup key={source.key} label={calendarAccountLabel(source.account!)}>
+          {calendars.map(({ url, name, sourceLabel }) => <option value={url} key={url}>{name}{sourceLabel ? ` · ${sourceLabel}` : ''}</option>)}
+        </optgroup>) : writable.flatMap(({ calendars }) => calendars).map(({ url, name, sourceLabel }) =>
+          <option value={url} key={url}>{name}{sourceLabel ? ` · ${sourceLabel}` : ''}</option>)}
+      </Select>
+    </label>;
     const connected = sources.filter((source) => source.account);
     const add = (button: HTMLButtonElement) => open(button, { screen: 'connect', adding: true });
     return <>
@@ -126,14 +142,16 @@ export function CalendarHome({ settings = false, shortcutClose, reviewRange, con
             </ul>}
         {account && <>
           {defaultProblem && <p className="error" role="alert">{defaultProblem}</p>}
-          <label className="calendar-default-field">Default calendar<Select label="Default calendar" value={account.defaultCalendar ?? ''} busy={defaultBusy}
-            disabled={defaultBusy || !writable.length} onChange={chooseDefault}>
-            {!writable.length && <option value="">No writable calendar selected</option>}
-            {several ? writable.map(({ source, calendars }) => <optgroup key={source.key} label={calendarAccountLabel(source.account!)}>
-              {calendars.map(({ url, name, sourceLabel }) => <option value={url} key={url}>{name}{sourceLabel ? ` · ${sourceLabel}` : ''}</option>)}
-            </optgroup>) : writable.flatMap(({ calendars }) => calendars).map(({ url, name, sourceLabel }) =>
-              <option value={url} key={url}>{name}{sourceLabel ? ` · ${sourceLabel}` : ''}</option>)}
-          </Select></label>
+          {windowsDesktop ? <>
+            <form className="desktop-calendar-default" onSubmit={(event) => {
+              event.preventDefault();
+              if (selectedDefault !== savedDefault) chooseDefault(selectedDefault);
+            }}>
+              {defaultControl}
+              <button type="submit" className="primary" disabled={defaultBusy || !selectedDefault || selectedDefault === savedDefault}>Save</button>
+            </form>
+            <DesktopCalendarVisibility inline />
+          </> : defaultControl}
           {conflicts && <button type="button" className="text-button" onClick={(event) => openEvents(event.currentTarget)}>Review calendar conflicts</button>}
         <CalendarMoveStatus />
         </>}

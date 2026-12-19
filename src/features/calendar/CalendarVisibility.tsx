@@ -28,7 +28,7 @@ export function CalendarVisibilityButton({ manage = false }: { manage?: boolean 
   </>;
 }
 
-export function DesktopCalendarVisibility({ manage = false }: { manage?: boolean } = {}) {
+export function DesktopCalendarVisibility({ manage = false, inline = false }: { manage?: boolean; inline?: boolean } = {}) {
   const calendar = useCalendar();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -65,9 +65,8 @@ export function DesktopCalendarVisibility({ manage = false }: { manage?: boolean
       {!canWriteCalendar(entry) && <small>Read-only</small>}
     </label>;
   };
-  return <details className="desktop-calendar-visibility">
-    <summary>{label}</summary>
-    <fieldset aria-label="Visible calendars" disabled={busy}>
+  const options = <>
+    <fieldset aria-label="Visible calendars" disabled={!inline && busy} aria-disabled={inline && busy || undefined} aria-busy={inline && busy || undefined}>
       <label><input type="checkbox" checked={shown.length === all.length}
         ref={(input) => { if (input) input.indeterminate = shown.length > 0 && shown.length < all.length; }}
         onChange={(event) => void toggle(groups.map(({ source }) => source), event.currentTarget.checked)} />All calendars</label>
@@ -82,8 +81,16 @@ export function DesktopCalendarVisibility({ manage = false }: { manage?: boolean
         </div>;
       })}
     </fieldset>
-    {manage && <CalendarVisibilityButton manage />}
     {problem && <p className="error" role="alert">{problem}</p>}
+  </>;
+  if (inline) return <section className="desktop-calendar-visibility desktop-settings-calendars" aria-labelledby="desktop-settings-visible-calendars">
+    <h3 id="desktop-settings-visible-calendars">Visible calendars</h3>
+    {options}
+  </section>;
+  return <details className="desktop-calendar-visibility">
+    <summary>{label}</summary>
+    {options}
+    {manage && <CalendarVisibilityButton manage />}
   </details>;
 }
 

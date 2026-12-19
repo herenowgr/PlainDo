@@ -204,6 +204,9 @@
 .desktop-calendar-visibility .desktop-calendar-entry { padding-inline-start: 15px; }
 .desktop-calendar-visibility .calendar-name { min-width: 0; overflow-wrap: anywhere; }
 .desktop-calendar-visibility label small { margin-inline-start: auto; }
+.desktop-calendar-default { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.desktop-calendar-default .primary { min-height: 36px; }
+.desktop-settings-calendars h3 { margin-block: 0 4px; }
 
 @media (max-width: 970px) {
   .desktop-workspace { grid-template-columns: 175px minmax(0, 1fr) auto; }
