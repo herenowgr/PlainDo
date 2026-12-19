@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
-import { useEffect, useState } from 'react';
-import { invoke, isTauri } from '@tauri-apps/api/core';
 import { CalendarDays, ChevronRight, CircleHelp, ClipboardCheck, FolderOpen, Settings, Tag } from 'lucide-react';
+import { captureShortcutLabel, useCaptureShortcut } from './captureShortcut.ts';
 
 export type DesktopSetting = 'Storage' | 'Calendar' | 'Contexts' | 'Appearance';
 
@@ -15,17 +14,15 @@ export function DesktopSettings({ folder, calendars, contexts, schedule, appeara
   open: (page: DesktopSetting | 'Weekly Review' | 'Help') => void;
   setup?: (reset: boolean, trigger: HTMLButtonElement) => void;
 }) {
-  const [unavailable, setUnavailable] = useState(false);
-  useEffect(() => {
-    if (isTauri()) void invoke<number>('capture_shortcut_status').then((status) => setUnavailable(status === 2)).catch(() => undefined);
-  }, []);
+  const shortcut = useCaptureShortcut();
   const groups = [
     { title: 'Collection', rows: [{ label: 'Storage', icon: FolderOpen, value: folder }, { label: 'Calendar', icon: CalendarDays, value: calendars }] },
     { title: 'Workflow', rows: [{ label: 'Contexts', icon: Tag, value: `${contexts} ${contexts === 1 ? 'context' : 'contexts'}` }, { label: 'Weekly Review', icon: ClipboardCheck, value: schedule }] },
     { title: 'App', rows: [{ label: 'Appearance', icon: Settings, value: appearance }, { label: 'Help', icon: CircleHelp }] },
   ] as const;
   return <div className="desktop-settings-groups">
-    {unavailable && <p role="status">Windows could not register Ctrl+Shift+Space for Quick capture.</p>}
+    <p role="status">Quick Capture · {shortcut.label}</p>
+    {shortcut.unavailable && <p>Windows could not register {captureShortcutLabel}.</p>}
     {groups.filter(({ title }) => collectionReady || title !== 'Workflow').map(({ title, rows }) => <section key={title} className="desktop-settings-group">
       <h2>{title}</h2>
       <div className="desktop-settings-card">

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 use std::sync::atomic::{AtomicIsize, AtomicU8, Ordering};
-use tauri::{Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey, VK_SPACE,
@@ -38,9 +38,9 @@ pub fn start(app: tauri::AppHandle) {
                 VK_SPACE.0.into(),
             )
         };
-        state
-            .registration
-            .store(if registered.is_ok() { 1 } else { 2 }, Ordering::Relaxed);
+        let status = if registered.is_ok() { 1 } else { 2 };
+        state.registration.store(status, Ordering::Relaxed);
+        let _ = app.emit("capture-shortcut-changed", status);
         if registered.is_err() {
             return;
         }
@@ -118,6 +118,26 @@ pub fn capture_shortcut_status(app: tauri::AppHandle) -> u8 {
     app.state::<CaptureShortcut>()
         .registration
         .load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+pub async fn open_quick_capture(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Open Quick Capture from the main PlainDo window.".into());
+    }
+    let app = window.app_handle().clone();
+    let handle = app.clone();
+    let (sender, mut receiver) = tauri::async_runtime::channel(1);
+    app.run_on_main_thread(move || {
+        let foreground = unsafe { GetForegroundWindow() }.0 as isize;
+        let result = show(&handle, foreground).map_err(|error| error.to_string());
+        let _ = sender.try_send(result);
+    })
+    .map_err(|error| error.to_string())?;
+    receiver
+        .recv()
+        .await
+        .ok_or_else(|| "Quick Capture could not be opened.".to_string())?
 }
 
 #[tauri::command]

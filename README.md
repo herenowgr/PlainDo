@@ -147,6 +147,7 @@ On first launch PlainDo asks where to keep your lists. You can switch later in *
 
 - **A folder on this device.** Choose a writable folder in the Android folder picker. Other apps can read and edit the list files there. If PlainDo keeps two versions after an interrupted save, it names the recovery copy so you can compare them.
 - **A WebDAV server.** Enter your HTTPS WebDAV address, browse to an existing GTD.txt folder or create a new one. PlainDo creates any missing list files after you confirm. While the app is open it syncs every minute; pull down on Home or a list to sync now. The server needs a certificate that Android trusts; self-signed certificates are not supported.
+- **Windows Help.** Open the full PlainDo guide in your browser or choose **Try Quick Capture** to open the Inbox capture window from Help. Help and Settings show the active Quick Capture shortcut.
 
 The calendar is optional and separate from your lists. Android handles synchronization for its calendar accounts. PlainDo handles direct CalDAV connections.
 

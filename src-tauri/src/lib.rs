@@ -287,6 +287,8 @@ pub fn run() {
             #[cfg(windows)]
             windows_capture::capture_shortcut_status,
             #[cfg(windows)]
+            windows_capture::open_quick_capture,
+            #[cfg(windows)]
             windows_capture::close_quick_capture
         ])
         .run(tauri::generate_context!())

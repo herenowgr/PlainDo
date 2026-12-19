@@ -257,6 +257,9 @@
 .desktop-filter-form select { min-height: 34px; border: 1px solid var(--field-border); border-radius: 4px; padding: 6px 8px; background: var(--desktop-nav); color: var(--text); }
 .desktop-frame .desktop-editor-content textarea { min-height: 70px; }
 .desktop-frame .desktop-editor-actions button { min-height: 36px; padding: 7px 12px; }
+.desktop-frame .desktop-secondary-button { display: inline-flex; align-items: center; gap: 8px; min-height: 36px;
+  padding: 6px 12px; color: var(--text); background: var(--surface); border: 1px solid var(--field-border); border-radius: 5px; }
+.desktop-frame .desktop-secondary-button:hover:not(:disabled) { background: var(--desktop-hover); }
 .desktop-frame .desktop-nav button:disabled, .desktop-frame .desktop-tools button:disabled { opacity: .48; cursor: default; }
 .desktop-welcome-hint { color: var(--muted); margin: 0; }
 .desktop-filtering { margin-block-end: 5px; }
@@ -284,6 +287,12 @@
 .desktop-help summary { color: var(--muted); padding: 7px 12px; cursor: pointer; border-radius: 5px; }
 .desktop-help summary:hover { background: var(--desktop-hover); }
 .desktop-help p { margin: 12px 0; color: var(--muted); }
+.desktop-help-feature { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.desktop-help-feature > div { flex: 1 1 200px; }
+.desktop-help-feature h2 { margin: 0 0 4px; }
+.desktop-help-feature p { margin: 4px 0; }
+.desktop-help-guide-icon { color: var(--link); flex: none; }
+.desktop-help-guide-link { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 12px; text-decoration: none; }
 
 .desktop-event-editor:empty { display: none; }
 .desktop-event-editor > form {

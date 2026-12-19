@@ -14,6 +14,7 @@ const account = (result: Partial<FolderAccount>): FolderAccount | null =>
 export const savedFolder = async () => account(await native<Partial<FolderAccount>>({ action: 'folder_account' }));
 /** Opens the system folder picker. Resolves to null when the user closes it. */
 export const pickFolder = async () => account(await native<Partial<FolderAccount>>({ action: 'folder_pick' }));
+export const openDesktopLink = (url: string) => invokeStoragePlugin<void>({ action: 'open_external', url }, 'The link could not be opened.');
 export const saveFolder = async (endpoint: string) => account(await native<Partial<FolderAccount>>({ action: 'folder_save', url: endpoint }))!;
 export const preflightFolderWrite = (url: string, files: readonly string[]) => native<void>({ action: 'folder_preflight', url, files });
 export const finishDesktopFileMove = (url: string, move: { from: string; to: string; id: string }) =>

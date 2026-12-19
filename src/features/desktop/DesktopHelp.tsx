@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: MIT
-import { ChevronLeft } from 'lucide-react';
+import { isTauri } from '@tauri-apps/api/core';
+import { ArrowUpRight, BookOpen, ChevronLeft } from 'lucide-react';
+import { useState } from 'react';
+import { openDesktopLink } from '../../platform/localFolder.ts';
+import { openQuickCapture, useCaptureShortcut } from './captureShortcut.ts';
+
+const guideUrl = 'https://plaindo.eu/docs';
 
 const topics = [
   ['Capture and clarify', 'Use New Item in a list or Context. In Inbox, use Import file or drop a file on the same button. Open an Inbox item to clarify it and choose Move to… when it belongs in another list.'],
-  ['Quick capture', 'Press Ctrl+Shift+Space while PlainDo is running to open Quick capture. Enter saves to Inbox and Escape closes the window.'],
   ['Next Actions and projects', 'Low energy and 15 min or less filter Next Actions. Clear filters keeps the current list or Context. On Home, open the count next to Projects to see which projects need an available action or waiting item.'],
   ['Lists and storage', 'On first launch, Choose folder opens the Windows folder picker. Open an existing GTD.txt collection or choose a folder where PlainDo can create the missing lists. Calendar setup is optional. Settings → Setup can run the wizard with your current folder or restart it with fresh choices. Settings → Storage shows the active folder. If the folder becomes unavailable while you save, your draft stays in the editor.'],
   ['Calendar', 'Use the calendar icon to open the pane. Choose a day or open Calendars from the sidebar. Connect Local calendar to keep events on this device or CalDAV to see the events from your calendar service. Move to list opens the editor with Inbox selected. Change Destination there if you want to use another list.'],
@@ -16,11 +21,47 @@ const topics = [
 ] as const;
 
 export function DesktopHelp({ onBack }: { onBack: () => void }) {
+  const shortcut = useCaptureShortcut();
+  const [problem, setProblem] = useState('');
+
+  async function tryCapture() {
+    setProblem('');
+    if (!isTauri()) {
+      setProblem('Quick Capture opens in the Windows app.');
+      return;
+    }
+    try { await openQuickCapture(); }
+    catch { setProblem('Could not open Quick Capture. Try again.'); }
+  }
+
   return <section className="desktop-help">
     <header className="page-header">
       <button type="button" className="text-button" data-android-back onClick={onBack}><ChevronLeft aria-hidden size="1em" /> Back</button>
       <h1 id="help-heading" tabIndex={-1}>Help</h1>
     </header>
+    <section className="desktop-help-feature desktop-help-guide" aria-labelledby="desktop-help-guide-title">
+      <BookOpen aria-hidden className="desktop-help-guide-icon" />
+      <div>
+        <h2 id="desktop-help-guide-title">PlainDo user guide</h2>
+        <p>Browse the full guide to lists, projects, calendars, and Weekly Review.</p>
+      </div>
+      <a className="primary desktop-help-guide-link" href={guideUrl} target="_blank" rel="noopener noreferrer" onClick={(event) => {
+        if (!isTauri()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setProblem('');
+        void openDesktopLink(guideUrl).catch(() => setProblem('Could not open the PlainDo user guide. Try again.'));
+      }}>Open user guide <ArrowUpRight aria-hidden size="1em" /></a>
+    </section>
+    <section className="desktop-help-feature" aria-labelledby="desktop-help-capture-title">
+      <div>
+        <h2 id="desktop-help-capture-title">Quick Capture</h2>
+        <p>Send a thought to Inbox. Enter saves and Escape closes the window.</p>
+        <p role="status">{shortcut.label}</p>
+      </div>
+      <button type="button" className="text-button desktop-secondary-button" onClick={() => void tryCapture()}>Try Quick Capture</button>
+    </section>
+    {problem && <p className="error" role="alert">{problem}</p>}
     {topics.map(([title, detail]) => <details key={title}><summary>{title}</summary><p>{detail}</p></details>)}
   </section>;
 }
