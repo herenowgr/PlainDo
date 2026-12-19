@@ -116,6 +116,8 @@ export function Help({ storage, onBack }: { storage?: StorageProvider; onBack: (
       </Topic>
       <Topic title="Search, filters and views">
         <p><b>Search</b> looks through every list and your calendar, also without a connection.</p>
+        <p>Search and saved views show why an action is blocked, or warn if a prerequisite is missing.</p>
+        <p><b>Unconfirmed prerequisite</b> means sync could not read a list. Refresh the collection to confirm the prerequisite before completing the action.</p>
         <p><b>Filters and sort</b> on each list narrows and orders it. Sorting never changes the order in the file.
           <b>Save as view</b> keeps a combination under <b>My Views</b>, and <b>Pin to Home</b> shows it on Home.
           Under <b>Appearance</b> you pick a color and an icon for the view.</p>
@@ -161,6 +163,14 @@ export function Help({ storage, onBack }: { storage?: StorageProvider; onBack: (
           and opens as an ordinary checklist from <b>Checklists</b>. If the file is removed, opening the review restores the standard steps.</p>
       </Topic>
       <Topic title={folder ? 'Changes made by other apps' : 'Changes on more than one device'}>
+        <p>When a row says <b>Record details need review</b>, open the item to see its diagnostics and the original GTD.txt line.
+          Choose <b>Edit original line</b> to make a correction, then use <b>Save</b> to apply it.</p>
+        <p>Conflicting IDs show the affected values and the file and line of other records. For a closed item, expand the review notice in the list.</p>
+        <p>On an action or project with several valid prerequisite fields, <b>Merge prerequisite fields</b> combines them in the draft.
+          Choose <b>Save</b> to apply the edit. The same prerequisites still apply.</p>
+        <p><b>Due date is before the start date</b> lets you review the two dates. The action still follows the usual start
+          date and prerequisite rules for <b>Next Actions</b>.</p>
+        <p><b>Invalid creation date</b> and <b>Invalid closure date</b> show the original date as it appears in the file.</p>
         {storage === 'webdav' && <p>If a WebDAV list contains an invalid date or a duplicate ID, open <b>Collection diagnostics</b> on Home.
           Choose <b>Review line</b> to see the original GTD.txt line in the editor. Save only after correcting it.
           For a closed item, correct the source file with another editor and refresh PlainDo.

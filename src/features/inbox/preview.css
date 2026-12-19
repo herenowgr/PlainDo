@@ -239,6 +239,11 @@ h1 {
   overflow-wrap: anywhere;
 }
 .record-metadata > span { min-width: 0; max-width: 100%; }
+.record-review-warning { color: var(--text-due); }
+.closed-record-diagnostics { color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
+.closed-record-diagnostics > summary { min-height: 48px; align-content: center; cursor: pointer; }
+.closed-record-diagnostics > ul { margin-block: 0 .5rem; padding-inline-start: 1.25rem; }
+.record-editor-diagnostics pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .record-metadata [data-tone="due"] { color: var(--text-due); }
 .record-metadata [data-tone="project"] { color: var(--text-project); }
 .record-metadata [data-tone="context"] { color: var(--text-context); }

@@ -103,6 +103,7 @@ import { DesktopCalendarMove, DesktopMove } from '../desktop/DesktopMove.tsx';
 import { attachmentPath } from '../../core/models/attachments.ts';
 import { checkCollection } from '../../sync/webdav/importCheck.ts';
 import { CollectionDiagnostics } from '../webdav/CollectionDiagnostics.tsx';
+import { dueBeforeStart, invalidLeadingDateLabels, recordDiagnostics } from '../../application/recordDiagnostics.ts';
 import './preview.css';
 import './views.css';
 import './attachments.css';
@@ -164,6 +165,7 @@ type LifecycleAction = 'complete' | 'cancel' | 'delete' | 'restore' | 'unlinkPar
   | { keep: 't' | 'due'; index: number };
 
 const PendingTransfersContext = createContext<ReadonlyMap<string, 'to-calendar' | 'to-list'> | null>(null);
+const RecordDiagnosticsContext = createContext<ReadonlyMap<string, readonly string[]> | null>(null);
 
 function transferKey(row: Pick<LocatedRecord, 'file' | 'raw'>) {
   return `${row.file}\n${row.raw}`;
@@ -279,9 +281,12 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   calendar?: ReactNode;
   calendarSettings?: ReactNode;
   openDesktopSetup?: (reset: boolean, trigger: HTMLButtonElement) => void;
-  syncPanel?: (journal: JournalDocument, receive: (journal: JournalDocument) => void, surface: 'home' | 'list' | 'views' | 'settings' | null) => ReactNode;
+  syncPanel?: (journal: JournalDocument, receive: (journal: JournalDocument) => void, surface: 'home' | 'list' | 'views' | 'settings' | null,
+    reportUnreadableList: (file: CollectionFile | undefined) => void) => ReactNode;
 }) {
   const [journal, setJournal] = useState(initial);
+  const [unconfirmedList, reportUnreadableList] = useState<CollectionFile>();
+  const availability = useMemo(() => unconfirmedList ? { unconfirmedLists: [unconfirmedList] } : undefined, [unconfirmedList]);
   const [previewChecklists] = useState(() => memoryChecklistFiles());
   const checklistAccount = storage === 'webdav' ? journal.webdav?.account : undefined;
   const checklistChecks = journal.checklistChecks;
@@ -292,6 +297,9 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     return checklistFiles ?? (syncPanel ? undefined : previewChecklists);
   }, [checklistFiles, checklistAccount, checklistChecks, store, previewChecklists, !!syncPanel]);
   const state = journal.snapshot;
+  const collectionProblems = useMemo(() => checkCollection(state.collection, [], {
+    confirmMissingReferences: unconfirmedList === undefined,
+  }), [state.collection, unconfirmedList]);
   const noticeUntil = state.undo?.noticeUntil;
   const [expiredNotice, setExpiredNotice] = useState<number>();
   // BF-17 / DS-UNDO-01: the Undo notice waits while it has focus or the pointer, then gives the full time again.
@@ -352,11 +360,24 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   const weeklySettings = reviewSettings(weeklyRow);
   // BF-06: records in a calendar transfer stay visible with a label, and are locked until it finishes.
   const records = allRecords;
-  const collectionProblems = useMemo(() => checkCollection(state.collection), [state.collection]);
+  const reviewProblems = useMemo(() => recordDiagnostics(records, collectionProblems), [records, collectionProblems]);
   const transferRows = useMemo(() => new Map((transfers ?? []).map((item) =>
     [transferKey(item.record), item.direction] as const)), [transfers]);
   const inTransfer = (row: Pick<LocatedRecord, 'file' | 'raw'>) => transferRows.has(transferKey(row));
-  const actions = useMemo(() => actionViews(records, today), [records, today]);
+  const actions = useMemo(() => actionViews(records, today, availability), [records, today, availability]);
+  const actionAvailability = useMemo(() => new Map(actions.all.map((row) => [recordKey(row), row])), [actions]);
+  const availableKeys = useMemo(() => new Set(actions.next.map(recordKey)), [actions]);
+  function selectRows<T extends LocatedRecord>(rows: readonly T[], filters: ViewFilters) {
+    if (!filters.availableOnly) return selectViewRows(rows, filters, today);
+    return selectViewRows(rows.filter((row) => availableKeys.has(recordKey(row))), { ...filters, availableOnly: false }, today);
+  }
+  const matchRecords = (filters: ViewFilters) => selectRows(records, filters);
+  function explainAvailability(row: LocatedRecord) {
+    if (row.record.status !== 'open') return;
+    if (row.file === 'todo.txt') return actionAvailability.get(recordKey(row));
+    if (row.file === 'projects.txt') return { reason: actions.projectReason(row) };
+    if (row.file === 'waitingfor.txt') return { reason: actions.completionBlock(row) };
+  }
   const activeProjects = useMemo(() => new Set(allRecords.flatMap((row) =>
     row.file === 'projects.txt' && row.record.status === 'open' ? row.record.projects : [])), [allRecords]);
   const contexts = useMemo(() => contextCatalog(journal.contexts, allRecords), [journal.contexts, allRecords]);
@@ -778,7 +799,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       if (current && row) {
         let closed: ReturnType<typeof closeRecordChange>;
         try {
-          closed = closeRecordChange(current.snapshot.collection, row, { outcome: 'completed', date: localDate() });
+          closed = closeRecordChange(current.snapshot.collection, row, { ...availability, outcome: 'completed', date: localDate() });
         } catch (failure) {
           if (before.session?.finishing) await writeReviewSession(checklists, before, { ...before.session, finishing: undefined });
           throw failure;
@@ -1129,7 +1150,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   const followUpToday = (row: LocatedRecord) => dueDate(row) === today;
   const visibleRows = subset === 'overdue' ? listRows.filter(actionOverdue)
     : subset === 'follow-ups' ? listRows.filter(followUpToday) : listRows;
-  const listResults = selectViewRows(visibleRows, activeFilters, today);
+  const listResults = selectRows(visibleRows, activeFilters);
   const isProjectsList = currentList === 'projects.txt';
   const showUncoveredProjects = isProjectsList && uncoveredProjectsOnly;
   const uncoveredProjects = isProjectsList ? listResults.filter((row) => row.needsAttention) : [];
@@ -1359,7 +1380,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     descendants?: DescendantChoice, cancelExclusive?: boolean, recurrence?: RecurrenceSelection,
   ) {
     try {
-      const { collection, proof } = closeRecordChange(state.collection, item, { outcome, date: localDate(), descendants, cancelExclusive, recurrence });
+      const { collection, proof } = closeRecordChange(state.collection, item, { ...availability, outcome, date: localDate(), descendants, cancelExclusive, recurrence });
       const message = proof ? 'Completed · next occurrence created'
         : outcome === 'completed' ? 'Completed and archived' : 'Cancelled and archived';
       if (outcome === 'completed') completionHaptic();
@@ -1396,6 +1417,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       } else if (action === 'unlinkParent') {
         void commit(removeParentLink(state.collection, item), 'Parent link removed', browse(from, fromProject));
       } else if (action === 'unlinkMissing') {
+        if (unconfirmedList) throw new Error(`Sync ${unconfirmedList} before removing an unconfirmed prerequisite.`);
         void commit(removeMissingPrerequisites(state.collection, item), 'Dependency removed', browse(from, fromProject));
       } else if (action === 'restore') {
         const destination = archiveOrigin(item);
@@ -1414,7 +1436,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       } else {
         const reason = actions.completionBlock(item);
         if (reason) throw new Error(reason);
-        const impact = closureImpact(state.collection, item, today);
+        const impact = closureImpact(state.collection, item, today, availability);
         if (!impact.descendants && item.file !== 'projects.txt' && !impact.recurrenceWarning && !impact.recurrenceChoices) {
           applyClose(item, 'completed', from, fromProject);
         } else {
@@ -1452,12 +1474,15 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
 
   const contextRows = desktopContext ? actions.next.filter(({ record }) => record.contexts.includes(desktopContext.name)) : [];
   const selectedContextFilters = desktopContext ? contextFilters[desktopContext.name] ?? {} : {};
-  const contextMatches = selectViewRows(contextRows, selectedContextFilters, today);
+  const contextMatches = selectRows(contextRows, selectedContextFilters);
   const homeProjectCount = windowsDesktop && currentList === 'Home' ? listRecords(records, 'projects.txt')
     .filter((row) => projectDetails(row, records, actions).needsAttention).length : 0;
   const homeOverdueCount = windowsDesktop && currentList === 'Home' ? actions.next.filter(actionOverdue).length : 0;
   const homeFollowUpCount = windowsDesktop && currentList === 'Home' ? listRecords(records, 'waitingfor.txt').filter(followUpToday).length : 0;
 
+  const editingItem = page.kind === 'editor' ? page.item : undefined;
+  const editorProblems = editingItem && records.some((row) => row.file === editingItem.file && row.line === editingItem.line && row.raw === editingItem.raw)
+    ? reviewProblems.get(recordKey(editingItem)) : undefined;
   const editorForm = page.kind === 'editor' && (
         <RecordEditor
           formId="record-editor"
@@ -1465,6 +1490,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           item={page.item}
           draft={page.draft}
           seedRaw={page.shared?.raw}
+          startInPlainText={page.startInPlainText}
+          problems={editorProblems}
           initialUploads={page.shared?.uploads}
           calendarTransfer={!!page.calendarTransfer}
           calendarCopy={page.calendarTransfer?.copy}
@@ -1477,7 +1504,6 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           initialProject={page.initialProject}
           initialContext={page.initialContext}
           focusField={page.focusField}
-          startInPlainText={page.startInPlainText}
           desktopMoveItem={windowsDesktop && page.item && page.item.file === page.destination ? (description, toCalendar) => {
             const item = page.item!;
             if (toCalendar) {
@@ -1580,7 +1606,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         <h1 id="settings-heading" tabIndex={-1}>{page.section ?? 'Settings'}</h1>
       </header>}
       {syncPanel?.(journal, receive, currentList === 'Home' ? 'home' : currentList ? 'list' :
-        page.kind === 'views' ? 'views' : page.kind === 'settings' && (!windowsDesktop || page.section === 'Storage') ? 'settings' : null)}
+        page.kind === 'views' ? 'views' : page.kind === 'settings' && (!windowsDesktop || page.section === 'Storage') ? 'settings' : null,
+        reportUnreadableList)}
       {storage === 'webdav' && page.kind === 'list' && page.name === 'Home' && <CollectionDiagnostics problems={collectionProblems} action={({ file, line, text }) => {
         const row = records.find((item) => item.file === file && item.line === (line ?? 0) - 1 && item.raw === text);
         const destination = row?.file;
@@ -1641,8 +1668,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         </div>}
         onOpen={(path, notice) => navigate({ kind: 'checklist', path, notice, back: page })} onBack={() => navigate(page.back ?? list('Home'))} />}
       {!desktopReview && checklistBody}
-      {shownSearch && <SearchScreen records={records} today={today} filters={searchFilters} onChange={setSearchFilters}
-        source={searchSource} onSource={setSearchSource}
+      {shownSearch && <SearchScreen records={records} matchRecords={matchRecords} filters={searchFilters} onChange={setSearchFilters}
+        source={searchSource} onSource={setSearchSource} explainAvailability={explainAvailability}
         onOpen={(item) => openResult(item, shownSearch)} onBack={() => navigate(shownSearch.from)}
         onSaveView={() => navigate({ kind: 'views', editing: true, filters: searchFilters, origin: shownSearch })} />}
       {page.kind === 'views' && !page.editing && activeView && (
@@ -1660,16 +1687,16 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
             { kind: 'views' });
         }} remove={() => { void saveViews(views.filter(({ id }) => id !== activeView?.id), { kind: 'views' }); }} />}
       {page.kind === 'views' && !(windowsDesktop && page.editing) && (page.editing ? (
-        <ViewEditor key={page.id ?? 'new'} view={activeView} initialFilters={page.filters} records={records} today={today}
+        <ViewEditor key={page.id ?? 'new'} view={activeView} initialFilters={page.filters} records={records} matchRecords={matchRecords}
           onCancel={() => navigate(page.origin ?? { kind: 'views', id: activeView?.id })}
           onSave={(view) => void saveViews(activeView ? views.map((entry) => entry.id === view.id ? view : entry) : [...views, view],
             { kind: 'views', id: view.id })}
           onDelete={() => void saveViews(views.filter(({ id }) => id !== activeView?.id), { kind: 'views' })} />
       ) : activeView ? (
-        <SavedViewScreen view={activeView} records={records} today={today} onOpen={(item) => openResult(item, page)}
+        <SavedViewScreen view={activeView} matchRecords={matchRecords} explainAvailability={explainAvailability} onOpen={(item) => openResult(item, page)}
           onBack={() => navigate({ kind: 'views' })} onEdit={() => navigate({ ...page, editing: true })} />
       ) : (
-        <MyViews views={views} records={records} today={today} iconFor={windowsDesktop ? (id) => desktopViewIcon(desktopViewIcons[id]) : undefined} onOpen={(view) => navigate({ kind: 'views', id: view.id })}
+        <MyViews views={views} matchRecords={matchRecords} iconFor={windowsDesktop ? (id) => desktopViewIcon(desktopViewIcons[id]) : undefined} onOpen={(view) => navigate({ kind: 'views', id: view.id })}
           onNew={() => navigate({ kind: 'views', editing: true })} onReorder={(next) => void saveViews(next)}
           onDelete={(view) => saveViews(views.filter(({ id }) => id !== view.id))}
           onBack={() => navigate(windowsDesktop ? viewsOrigin.current : list('Home'))} onSearch={() => navigate({ kind: 'search', from: page })} />
@@ -1692,7 +1719,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           onSave={() => navigate({ kind: 'views', editing: true, origin: desktopContext,
             filters: { ...selectedContextFilters, sources: ['todo.txt'], availableOnly: true, context: desktopContext.name } })} />
         <p className="view-result-count" role="status">{contextMatches.length} of {contextRows.length} {contextRows.length === 1 ? 'action' : 'actions'}</p>
-        {contextMatches.length > 0 && <ResultRows rows={contextMatches} onOpen={(item) => openResult(item, desktopContext)} showSource={false} />}
+        {contextMatches.length > 0 && <ResultRows rows={contextMatches} explainAvailability={explainAvailability} onOpen={(item) => openResult(item, desktopContext)} showSource={false} />}
       </section>}
       {page.kind === 'closedRecord' && <section className="query-screen">
         <button type="button" className="text-button" onClick={() => navigate(page.from)}><ArrowLeft aria-hidden size={18} /> Back</button>
@@ -1897,7 +1924,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           <span className="desktop-overview-status">{homeFollowUpCount} {homeFollowUpCount === 1 ? 'follow-up' : 'follow-ups'} today <ChevronRight aria-hidden size="1em" /></span>
         </button>}
         {views.filter(({ pinned }) => pinned).map((view) => <ViewLink key={view.id} view={view}
-          icon={desktopViewIcon(desktopViewIcons[view.id])} count={selectViewRows(records, view.filters, today).length}
+          icon={desktopViewIcon(desktopViewIcons[view.id])} count={matchRecords(view.filters).length}
           onClick={() => navigate({ kind: 'views', id: view.id })} />)}
       </section>}
       {currentList === 'Home' && !windowsDesktop && (
@@ -1917,7 +1944,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
             <h2 id="my-views">My Views</h2>
             <ul className="records">
               {views.filter(({ pinned }) => pinned).map((view) => <li key={view.id}>
-                <ViewLink view={view} count={selectViewRows(records, view.filters, today).length} onClick={() => navigate({ kind: 'views', id: view.id })} />
+                <ViewLink view={view} count={matchRecords(view.filters).length} onClick={() => navigate({ kind: 'views', id: view.id })} />
               </li>)}
               <li><button type="button" className="list-link" onClick={() => navigate({ kind: 'views' })}>Manage views <ChevronRight aria-hidden size={18} /></button></li>
             </ul>
@@ -2036,14 +2063,16 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
             {legacy.map((row) => (
               <li key={recordKey(row)} className="record-row">
                 <div className="record-main">
-                  <span className="record-summary">
+                  <div className="record-summary">
                     <span className="record-title">{row.record.description || row.raw}</span>
                     <small className="record-metadata">
                       <span>{row.record.status === 'cancelled' ? 'Cancelled' : 'Completed'}</span>
                       {row.record.closureDate && <span>{row.record.closureDate}</span>}
                       {currentList === 'done.txt' && <span>{listTitle(row.file)}</span>}
+                      {invalidLeadingDateLabels(row.record).map((label) => <span key={label}>{label}</span>)}
                     </small>
-                  </span>
+                    <ClosedRecordDiagnostics problems={reviewProblems.get(recordKey(row))} />
+                  </div>
                 </div>
                 <button type="button" className="text-button" aria-label={`Archive ${row.record.description || row.raw}`} onClick={() => archiveLegacy(row)}>Archive</button>
               </li>
@@ -2108,6 +2137,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
     } } : null}>
     <ActiveProjectsContext.Provider value={activeProjects}>
     <PendingTransfersContext.Provider value={transferRows}>
+    <RecordDiagnosticsContext.Provider value={reviewProblems}>
     {windowsDesktop ? <DesktopFrame
       lists={[
         { label: 'Home', icon: House, current: currentList === 'Home', open: () => navigate(list('Home')) },
@@ -2165,6 +2195,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       </>}>
       {workspace}
     </DesktopFrame> : workspace}
+    </RecordDiagnosticsContext.Provider>
     </PendingTransfersContext.Provider>
     </ActiveProjectsContext.Provider>
     </ChecklistsContext.Provider>
@@ -2376,12 +2407,15 @@ function RecordRow({ row, today, edit, move, addSubtask, lifecycle, compact = fa
   const subtasksId = useId();
   const activeProjects = useContext(ActiveProjectsContext);
   const transfer = useContext(PendingTransfersContext)?.get(transferKey(row));
+  const problems = useContext(RecordDiagnosticsContext)?.get(recordKey(row));
+  const needsReview = !isArchived && !!problems?.length;
   const [expanded, setExpanded] = useState(true);
   const due = dueDate(row);
   const details: { text: string; tone?: 'due' | 'project' | 'context' | 'priority' }[] = [];
   if ((row.file === 'todo.txt' || row.file === 'waitingfor.txt') && due) {
     details.push({ text: `${due < today ? 'Overdue' : 'Due'} ${due}`, tone: 'due' });
   }
+  if (!isArchived && dueBeforeStart(row.record)) details.push({ text: 'Due date is before the start date' });
   const deadlineWarning = dueDateWarning(row);
   if (deadlineWarning) details.push({ text: deadlineWarning });
   const priority = row.record.status === 'open' ? row.record.priority : closedRecordPriority(row);
@@ -2406,6 +2440,8 @@ function RecordRow({ row, today, edit, move, addSubtask, lifecycle, compact = fa
   if (showParent && row.parent) details.push({ text: `Subtask of ${row.parent.title}` });
   if (transfer) details.push({ text: transfer === 'to-calendar' ? 'Moving to calendar · waiting for sync' : 'Moved from calendar · waiting for sync' });
   if (row.warning) details.push({ text: row.warning });
+  if ('relationshipWarning' in row.record && typeof row.record.relationshipWarning === 'string' &&
+    row.record.relationshipWarning !== row.warning) details.push({ text: row.record.relationshipWarning });
   if (row.reason && !(subtasks && row.reason === 'Open subtasks')) details.push({ text: row.reason });
   if (row.completionBlock && row.completionBlock !== row.reason) details.push({ text: row.completionBlock });
   if (row.file === 'todo.txt') {
@@ -2439,12 +2475,14 @@ function RecordRow({ row, today, edit, move, addSubtask, lifecycle, compact = fa
     { text: origin ? listNames[origin] : 'Unknown original list' });
   }
   const links = row.file === 'reference.txt' ? metadataValues(row, 'url') : [];
+  for (const label of invalidLeadingDateLabels(row.record)) details.push({ text: label });
   const paths = metadataValues(row, 'file');
   const canMove = !isArchived && row.file !== 'horizons.txt' && (!isProject || row.record.status === 'open');
   const RecordIcon = isProject || opensReview ? ChevronRight : Pencil;
   const summary = <>
     <span className="record-title">{title}</span>
-    {details.length > 0 && <small id={detailsId} className="record-metadata">
+    {(details.length > 0 || needsReview) && <small id={detailsId} className="record-metadata">
+      {needsReview && <span className="record-review-warning">Record details need review</span>}
       {details.map(({ text, tone }, index) => <span data-tone={tone} key={index}>{text}</span>)}
     </small>}
   </>;
@@ -2466,11 +2504,12 @@ function RecordRow({ row, today, edit, move, addSubtask, lifecycle, compact = fa
             <button type="button" className="record-open" onClick={() => edit(row)}
               data-desktop-record={windowsDesktop && !opensReview && row.record.status === 'open' ? recordKey(row) : undefined}
               aria-label={`${isProject ? 'Open project' : opensReview ? 'Open' : 'Edit'} ${title}`}
-              aria-describedby={details.length ? detailsId : undefined}>
+              aria-describedby={details.length || needsReview ? detailsId : undefined}>
               <span className="record-open-copy">{summary}</span>
               <RecordIcon className="record-open-icon" aria-hidden size={16} />
             </button>
           )}
+          {isArchived && <ClosedRecordDiagnostics problems={problems} />}
           {links.map((url, index) => /^https?:\/\//iu.test(url)
             ? <a key={index} href={url} target="_blank" rel="noreferrer">{url}</a>
             : <small key={index}>{url}</small>)}
@@ -2524,4 +2563,12 @@ function RecordRow({ row, today, edit, move, addSubtask, lifecycle, compact = fa
       </div>}
     </li>
   );
+}
+
+function ClosedRecordDiagnostics({ problems }: { problems?: readonly string[] }) {
+  if (!problems?.length) return null;
+  return <details className="closed-record-diagnostics">
+    <summary className="record-review-warning">Record details need review</summary>
+    <ul>{problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
+  </details>;
 }

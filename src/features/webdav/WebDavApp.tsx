@@ -27,7 +27,8 @@ import { cacheTransferReceipt, cancelQueuedTransferCreate } from '../../sync/cal
 import type { CalendarTransfer } from '../../core/models/calendarTransfer.ts';
 import { reviewConflict, saveConflictResolution } from '../../sync/webdav/resolution.ts';
 import type { ConflictChoice, ConflictReview } from '../../sync/webdav/resolution.ts';
-import { checkCollectionPresent, collectionSwitchBlocker, openDavJournal, sameAccount, syncCollection, WriteVerificationError } from '../../sync/webdav/sync.ts';
+import { checkCollectionPresent, CollectionListReadError, collectionSwitchBlocker, openDavJournal, sameAccount, syncCollection, WriteVerificationError } from '../../sync/webdav/sync.ts';
+import type { CollectionFile } from '../../core/models/document.ts';
 import type { DavAccount, DavTransport } from '../../sync/webdav/types.ts';
 import { CalendarHome } from '../calendar/CalendarHome.tsx';
 import { CalendarProvider, useCalendar } from '../calendar/CalendarContext.tsx';
@@ -210,8 +211,9 @@ export function WebDavApp({ provider = 'webdav', source, initialJournal, onLeave
   };
   const workspace = journal && <CollectionPreview key={`${savedAccount?.endpoint ?? ''}:${workspaceRun}`} initial={journal} store={store} storage={provider} attachments={attachments} checklists={attachments}
     openDesktopSetup={windowsDesktop ? openDesktopSetup : undefined}
-    calendar={<CalendarHome />} calendarSettings={<CalendarHome settings />} syncPanel={(current, receive, surface) => (
+    calendar={<CalendarHome />} calendarSettings={<CalendarHome settings />} syncPanel={(current, receive, surface, reportUnreadableList) => (
     <SyncPanel provider={provider} journal={current} store={store} connected={!!account} openingConnection={openingConnection} surface={surface} receive={receive} attachments={attachments}
+      reportUnreadableList={reportUnreadableList}
       initialError={problem}
       connect={() => { setJournal(current); setShowSetup(true); }}
       switchCollection={() => { setJournal(current); setSwitching(true); }}
@@ -645,7 +647,7 @@ function ConnectionForm({ store, journal, replace = false, source, initialError,
   );
 }
 
-function SyncPanel({ provider, journal, surface, connected, openingConnection, store, receive, connect, switchCollection, switchStorage, disconnect, initialError, attachments }: {
+function SyncPanel({ provider, journal, surface, connected, openingConnection, store, receive, reportUnreadableList, connect, switchCollection, switchStorage, disconnect, initialError, attachments }: {
   provider: StorageProvider;
   journal: JournalDocument;
   surface: 'home' | 'list' | 'views' | 'settings' | null;
@@ -653,6 +655,7 @@ function SyncPanel({ provider, journal, surface, connected, openingConnection, s
   openingConnection: boolean;
   store: JournalStore;
   receive: (journal: JournalDocument) => void;
+  reportUnreadableList: (file: CollectionFile | undefined) => void;
   connect: () => void;
   switchCollection: () => void;
   switchStorage?: () => Promise<void>;
@@ -718,7 +721,10 @@ function SyncPanel({ provider, journal, surface, connected, openingConnection, s
   };
   const syncLists = (transport: DavTransport) => syncCollection(
     store, transport, receive, (current, operations) => verifyCalendarDestinations(current, operations, calendarSide, transport),
-    (at) => setLastRefresh({ account: journal.webdav!.account, at }),
+    (at) => {
+      setLastRefresh({ account: journal.webdav!.account, at });
+      reportUnreadableList(undefined);
+    },
   );
   run.current = () => {
     if (running.current || reviewing.current || !connected || needsCredentials) return;
@@ -768,6 +774,7 @@ function SyncPanel({ provider, journal, surface, connected, openingConnection, s
         setContextsProblem(message(failure));
       }
     })().catch((failure) => {
+      if (failure instanceof CollectionListReadError) reportUnreadableList(failure.file);
       if (failure instanceof DavError && failure.status === 401) setNeedsCredentials(true);
       if (folder && failure instanceof DavError && failure.status === 403) {
         if (!windowsDesktop) setNeedsCredentials(true);

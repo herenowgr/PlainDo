@@ -13,6 +13,15 @@ import type { DavAccount, DavConflict, DavPlan, DavState, DavTransport, DavWrite
 type ConnectedJournal = JournalDocument & { webdav: DavState };
 type SyncResult = { journal: ConnectedJournal; conflict?: DavConflict };
 
+export class CollectionListReadError extends DavError {
+  readonly file: CollectionFile;
+
+  constructor(file: CollectionFile, cause: unknown) {
+    super(cause instanceof Error ? cause.message : `Could not read ${file}.`, cause instanceof DavError ? cause.status : undefined);
+    this.file = file;
+  }
+}
+
 export class WriteVerificationError extends Error {
   constructor(cause: unknown) {
     super(cause instanceof Error ? cause.message : 'A pending change could not be verified.', { cause });
@@ -245,7 +254,7 @@ export async function checkCollectionPresent(store: JournalStore, transport: Dav
   const journal = connected(await store.read());
   const missing: CollectionFile[] = [];
   for await (const { file, result } of readListFiles(transport, collectionFiles, journal.webdav.files)) {
-    if (result.status === 'rejected') throw result.reason;
+    if (result.status === 'rejected') throw new CollectionListReadError(file, result.reason);
     if (result.value === null) missing.push(file);
   }
   if (missing.length) await confirmCollection(transport, missing);
@@ -500,7 +509,7 @@ export async function syncCollection(store: JournalStore, transport: DavTranspor
   // These files have no pending writes. Read a few at a time without advancing to writes on a partial batch.
   const reads = collectionFiles.filter((file) => !pendingFiles.has(file));
   for await (const { file, result } of readListFiles(transport, reads, journal.webdav.files)) {
-    if (result.status === 'rejected') throw result.reason;
+    if (result.status === 'rejected') throw new CollectionListReadError(file, result.reason);
     fetched[file] = result.value;
   }
   const missing = collectionFiles.filter((file) => fetched[file] === null);

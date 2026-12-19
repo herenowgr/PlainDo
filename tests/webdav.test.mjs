@@ -6,6 +6,8 @@ import { changeContext, contextCatalog } from '../src/application/contextCatalog
 import { saveRecord } from '../src/application/recordEditor.ts';
 import { readRecords } from '../src/core/models/collection.ts';
 import { collectionFiles } from '../src/core/models/document.ts';
+import { actionViews } from '../src/core/rules/nextActions.ts';
+import { closeRecord } from '../src/application/recordLifecycle.ts';
 import { summarizeTextChanges } from '../src/features/webdav/conflictChanges.ts';
 import { advanceJournal, decodeJournal, journalChange } from '../src/repository/localJournal.ts';
 import { fetchFile, initializeCollection, inspectCollection } from '../src/sync/webdav/client.ts';
@@ -13,7 +15,7 @@ import { syncContexts } from '../src/sync/webdav/contexts.ts';
 import { checkCollection } from '../src/sync/webdav/importCheck.ts';
 import { mergeText } from '../src/sync/webdav/merge.ts';
 import { preserveEditorEndings, resolutionTarget, reviewConflict, saveConflictResolution } from '../src/sync/webdav/resolution.ts';
-import { openDavJournal, syncCollection } from '../src/sync/webdav/sync.ts';
+import { CollectionListReadError, openDavJournal, syncCollection } from '../src/sync/webdav/sync.ts';
 
 const account = { endpoint: 'https://test.invalid/gtd/', username: 'test' };
 const day = '2026-12-11';
@@ -1108,4 +1110,39 @@ test('a failed WebDAV read names its list and retains the last confirmed snapsho
   assert.deepEqual(server.writes, []);
   await sync();
   assert.equal((await store.read()).snapshot.collection['todo.txt'], 'Changed externally\n');
+});
+
+test('a failed list read leaves an absent prerequisite unconfirmed until a complete refresh', async () => {
+  const { open, store, server } = setup({ 'todo.txt': 'Independent\nDependent after:t88\n' });
+  await open();
+  const confirmed = (await store.read()).snapshot.collection;
+  const criteria = (collection, file) => actionViews(readRecords(collection), day, file ? { unconfirmedLists: [file] } : undefined);
+  assert.equal(criteria(confirmed).next.length, 2);
+
+  const transport = (request) => request.method === 'GET' && request.file === 'waitingfor.txt'
+    ? Promise.resolve({ status: 200, etag: '"unreadable"', malformed: true }) : server.transport(request);
+  let unreadable;
+  await assert.rejects(syncCollection(store, transport), (error) => {
+    assert.ok(error instanceof CollectionListReadError);
+    unreadable = error.file;
+    return error.file === 'waitingfor.txt';
+  });
+  const retained = (await store.read()).snapshot.collection;
+  assert.deepEqual(retained, confirmed);
+  const waiting = criteria(retained, unreadable);
+  assert.equal(waiting.next.length, 1);
+  assert.equal(waiting.all[1].reason, 'Unconfirmed prerequisite: t88');
+  assert.deepEqual(waiting.all[1].missingPrerequisites, []);
+  assert.deepEqual(checkCollection(retained, [], { confirmMissingReferences: false }), []);
+  assert.throws(() => closeRecord(retained, waiting.all[1], {
+    outcome: 'completed', date: day, unconfirmedLists: [unreadable],
+  }), /Unconfirmed prerequisite: t88/u);
+  assert.deepEqual(server.writes, []);
+
+  server.write('waitingfor.txt', 'Responsible party id:t88\n');
+  await syncCollection(store, server.transport, undefined, undefined, () => { unreadable = undefined; });
+  const refreshed = criteria((await store.read()).snapshot.collection, unreadable);
+  assert.equal(unreadable, undefined);
+  assert.equal(refreshed.next.length, 1);
+  assert.match(refreshed.all[1].reason, /Blocked by “Responsible party”/u);
 });

@@ -9,6 +9,7 @@ import {
   draftActionContexts, draftRecordLine, editableFields, FieldError, fieldValue, incompatibleFields, listNames, projectSuggestion,
 } from '../../application/recordEditor.ts';
 import type { EditableFile, Fields, RelationshipDraft } from '../../application/recordEditor.ts';
+import { dueBeforeStart, mergePrerequisiteFields } from '../../application/recordDiagnostics.ts';
 import type { LocatedRecord } from '../../core/models/collection.ts';
 import type { AttachmentUpload } from '../../core/models/attachments.ts';
 import { attachmentPath, fileLinkForPath, normalizeAttachmentPath } from '../../core/models/attachments.ts';
@@ -46,7 +47,7 @@ const fieldLabels: Record<Field, string> = {
 const mainFields = new Set<Field>(['projects', 'contexts', 'priority', 'due', 'who', 'h']);
 
 export function RecordEditor({
-  formId, destination, item, draft, seedRaw, initialUploads, today, records, savedContexts, initialProject, initialContext, openDetails, startInPlainText, changeDestination, destinationOptions, focusField, desktopMoveItem, desktopCalendarWritable, parent, subtasks, calendarTransfer = false, calendarCopy = false, calendarOccurrence = false, calendarDueDate, calendarFieldLoss = [], canGoBack, onCancel, onError, onSave,
+  formId, destination, item, draft, seedRaw, initialUploads, today, records, savedContexts, initialProject, initialContext, openDetails, startInPlainText, problems = [], changeDestination, destinationOptions, focusField, desktopMoveItem, desktopCalendarWritable, parent, subtasks, calendarTransfer = false, calendarCopy = false, calendarOccurrence = false, calendarDueDate, calendarFieldLoss = [], canGoBack, onCancel, onError, onSave,
 }: {
   formId: string;
   destination: EditableFile;
@@ -61,6 +62,7 @@ export function RecordEditor({
   initialContext?: string;
   openDetails?: boolean;
   startInPlainText?: boolean;
+  problems?: readonly string[];
   focusField?: string;
   desktopMoveItem?: (description: string, calendar: boolean) => void;
   desktopCalendarWritable?: boolean;
@@ -86,6 +88,7 @@ export function RecordEditor({
   const [energy, setEnergy] = useState<EnergyContext | ''>();
   const [links, setLinks] = useState<RelationshipDraft>(parent ? { parent } : {});
   const [raw, setRaw] = useState<string | undefined>(startInPlainText ? original : undefined);
+  const rawInput = useRef<HTMLTextAreaElement>(null);
   const plainTextStart = useRef<string>(startInPlainText ? original : undefined);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [removeIncompatible, setRemoveIncompatible] = useState(false);
@@ -123,6 +126,9 @@ export function RecordEditor({
   const moving = !!item && item.file !== destination;
   const name = listNames[destination];
   const candidate = raw === undefined ? item?.record ?? null : parseRecord(raw, destination);
+  const canMergePrerequisites = item && !moving && links.after === undefined &&
+    (destination === 'todo.txt' || destination === 'projects.txt') &&
+    mergePrerequisiteFields(raw ?? original) !== undefined;
   const incompatible = moving ? incompatibleFields(candidate, destination) : [];
   const originalContexts = initialRecord?.contexts ?? (initialContext ? [initialContext] : []);
   const projects = new Set(records.filter(({ file, record }) => file === 'projects.txt' && record.status === 'open' && record.projects[0])
@@ -191,6 +197,29 @@ export function RecordEditor({
       const current = line();
       plainTextStart.current = current;
       setRaw(current);
+      setFieldError(undefined);
+      onError('');
+    } catch (failure) {
+      report(failure);
+    }
+  }
+
+  function reviewDraft() {
+    if (description !== initialRecord?.description || Object.keys(fields).length || energy !== undefined ||
+      links.parent !== undefined || links.after !== undefined || staged.length || Object.keys(newProjects).length) {
+      return line();
+    }
+    return original;
+  }
+
+  function reviewOriginalLine(mergePrerequisites = false) {
+    try {
+      const current = raw ?? reviewDraft();
+      const next = mergePrerequisites ? mergePrerequisiteFields(current) : current;
+      if (next === undefined) return;
+      if (raw === undefined) plainTextStart.current = current;
+      else rawInput.current?.focus();
+      setRaw(next);
       setFieldError(undefined);
       onError('');
     } catch (failure) {
@@ -385,6 +414,18 @@ export function RecordEditor({
           : parent ? 'New subtask'
             : initialProject ? destination === 'waitingfor.txt' ? 'New waiting item' : 'New action' : `New item in ${name}`}</h1>
       </>}
+      {(problems.length > 0 || canMergePrerequisites) && <section className="record-editor-diagnostics" aria-labelledby={`${formId}-diagnostics`}>
+        <h2 id={`${formId}-diagnostics`}>Collection diagnostics</h2>
+        {problems.length > 0 && <ul>{problems.map((problem, index) => <li key={index}>{problem}</li>)}</ul>}
+        {raw === undefined && !moving && <>
+          <pre aria-label="Original GTD.txt line">{original}</pre>
+          <button type="button" className="text-button" onClick={() => reviewOriginalLine()}>Edit original line</button>
+        </>}
+        {canMergePrerequisites && <button type="button" className="text-button" onClick={() => reviewOriginalLine(true)}>Merge prerequisite fields</button>}
+      </section>}
+      {dueBeforeStart(raw === undefined ? initialRecord : candidate, raw === undefined
+        ? { due: fields.due ?? calendarDueDate, t: fields.t } : undefined) &&
+        <p className="quiet-text">Due date is before the start date.</p>}
       {hasCalendarFieldLoss && <section className="calendar-field-loss" aria-labelledby={`${formId}-calendar-loss`}>
         <h3 id={`${formId}-calendar-loss`} tabIndex={-1} ref={calendarLossHeading}>Calendar fields will be left behind</h3>
         <p>{calendarCopy ? 'The original stays in Calendar. Confirm which fields will be left out of the task.'
@@ -453,7 +494,7 @@ export function RecordEditor({
         </>
       ) : (
         <>
-          <label>GTD.txt line<textarea className="raw-line" value={raw} onChange={(event) => {
+          <label>GTD.txt line<textarea ref={rawInput} className="raw-line" value={raw} onChange={(event) => {
             setRaw(event.currentTarget.value);
             setRemoveIncompatible(false);
           }} rows={4} spellCheck={false} required autoFocus /></label>

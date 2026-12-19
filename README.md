@@ -65,7 +65,7 @@ More about PlainDo, GTD and the GTD.txt format at **[plaindo.eu](https://plaindo
 
 - **Quick filters** on Next Actions: tap the time you have (5, 15, 30 minutes, 1 hour), your energy or a context. Next Actions shows how many actions fit and which filters are on, and **Clear** turns them all off.
 - **Saved views:** save any filter, give it a color and an icon, and pin it to Home with a live count.
-- **Search** across all your lists and your calendar, also offline.
+- **Search** across all your lists and your calendar, also offline. Search and saved views show the same reasons and prerequisite warnings as the action list, including prerequisites that could not be confirmed after a failed list read.
 - **Linked files:** attach tickets, PDFs and photos to an item. They are stored in your collection's `files/` folder.
 - **Share to PlainDo** from other apps: text, links and files go to your Inbox.
 - **App shortcuts** for New Item, Next Actions, Calendar and Search.
@@ -151,6 +151,9 @@ On first launch PlainDo asks where to keep your lists. You can switch later in *
 - **A folder on this device.** Choose a writable folder in the Android folder picker. Other apps can read and edit the list files there. If PlainDo keeps two versions after an interrupted save, it names the recovery copy so you can compare them.
 - **A WebDAV server.** Enter your HTTPS WebDAV address, browse to an existing GTD.txt folder or create a new one. PlainDo creates any missing list files after you confirm. While the app is open it syncs every minute; pull down on Home or a list to sync now. The server needs a certificate that Android trusts; self-signed certificates are not supported.
 - **Collection diagnostics.** A readable WebDAV collection can be opened with invalid dates or duplicate IDs. On Home, open **Collection diagnostics** and choose **Review line** to correct an open item. If a list cannot be read, fix the named file or restore access and retry.
+- **Record diagnostics.** When a list row says **Record details need review**, open the item to see the issue and the original GTD.txt line. Choose **Edit original line** and save to apply a correction. **Merge prerequisite fields** can combine several valid fields into one while keeping all prerequisites. **Due date is before the start date** is a separate note. The action follows the usual availability rules.
+- **Invalid creation or closure dates.** The list row shows the value from the GTD.txt file and identifies the affected date.
+- **Conflicting IDs.** Diagnostics show the IDs involved and the file and line of related records. For a closed item, expand **Record details need review** in the list.
 - **Windows Help.** Open the full PlainDo guide in your browser or choose **Try Quick Capture** to open the Inbox capture window from Help. Help and Settings show the active Quick Capture shortcut.
 
 The calendar is optional and separate from your lists. Android handles synchronization for its calendar accounts. PlainDo handles direct CalDAV connections.
