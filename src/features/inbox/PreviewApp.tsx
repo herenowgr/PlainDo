@@ -1683,7 +1683,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         </button>
       )}
       {page.kind === 'views' && windowsDesktop && page.editing && <DesktopViewEditor key={page.id ?? 'new'} view={activeView}
-        savedIcon={activeView && desktopViewIcons[activeView.id]} filters={page.filters} views={views}
+        savedIcon={activeView && desktopViewIcons[activeView.id]} filters={page.filters} records={records} views={views}
         contexts={savedContexts.filter((name) => !isEnergyContext(name))}
         close={() => navigate(page.origin ?? { kind: 'views', id: activeView?.id })}
         save={async (view, icon) => {
@@ -1719,11 +1719,10 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
             kind: 'editor', from: 'Next Actions', destination: 'todo.txt', initialContext: desktopContext.name, returnTo: desktopContext,
           })}>New Item</button>
         </div>
-        <DesktopFilters key={desktopContext.name} quick={false} filters={selectedContextFilters} matches={contextMatches.length}
+        <DesktopFilters key={desktopContext.name} quick={false} filters={selectedContextFilters} records={contextRows} matches={contextMatches.length}
           onChange={(filters) => setContextFilters({ ...contextFilters, [desktopContext.name]: filters })}
           onSave={() => navigate({ kind: 'views', editing: true, origin: desktopContext,
             filters: { ...selectedContextFilters, sources: ['todo.txt'], availableOnly: true, context: desktopContext.name } })} />
-        <p className="view-result-count" role="status">{contextMatches.length} of {contextRows.length} {contextRows.length === 1 ? 'action' : 'actions'}</p>
         {contextMatches.length > 0 && <ResultRows rows={contextMatches} explainAvailability={explainAvailability} onOpen={(item) => openResult(item, desktopContext)} showSource={false} />}
       </section>}
       {page.kind === 'closedRecord' && <section className="query-screen">
@@ -1998,7 +1997,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           source, destination, endpoint: journal.webdav!.account.endpoint, service: attachments, store, receive,
         })} />}
       {currentList && currentList !== 'Home' && !(windowsDesktop && currentList === 'reference.txt' && referenceFiles && attachments) && <>
-        {!subset && windowsDesktop && currentList === 'Next Actions' && <DesktopFilters quick filters={activeFilters}
+        {!subset && windowsDesktop && currentList === 'Next Actions' && <DesktopFilters quick filters={activeFilters} records={visibleRows}
           contexts={savedContexts.filter((name) => !isEnergyContext(name))} matches={listResults.length}
           onChange={(filters) => updateListOptions(currentList, filters)}
           onSave={() => navigate({ kind: 'views', editing: true, origin: list(currentList),

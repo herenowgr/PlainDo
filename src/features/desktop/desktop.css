@@ -257,7 +257,7 @@
 .desktop-frame .desktop-editor-content .record-editor-details { border-bottom: 1px solid var(--line); padding-block: 4px; }
 .desktop-frame .desktop-editor-content .record-editor-details summary { color: var(--muted); font-weight: 400; }
 .desktop-frame .desktop-editor-content :is(input:not([type="checkbox"]), select, textarea, .select-trigger),
-.desktop-filter-form select { min-height: 34px; border: 1px solid var(--field-border); border-radius: 4px; padding: 6px 8px; background: var(--desktop-nav); color: var(--text); }
+.desktop-filter-form :is(select, input) { min-height: 34px; border: 1px solid var(--field-border); border-radius: 4px; padding: 6px 8px; background: var(--desktop-nav); color: var(--text); }
 .desktop-frame .desktop-editor-content textarea { min-height: 70px; }
 .desktop-frame .desktop-editor-actions button { min-height: 36px; padding: 7px 12px; }
 .desktop-frame .desktop-secondary-button { display: inline-flex; align-items: center; gap: 8px; min-height: 36px;
@@ -273,7 +273,9 @@
 .desktop-filter-tools button[aria-pressed="true"], .desktop-filter-tools button[aria-expanded="true"] { background: var(--desktop-selection); border-color: var(--link); }
 .desktop-quick-filter[aria-pressed="true"]::before { content: '✓'; }
 .desktop-filter-tools button:hover, .desktop-filter-summary button:hover { background: var(--desktop-hover); }
-.desktop-filter-form { margin-top: 12px; align-items: end; }
+.desktop-filter-form { display: grid; margin-top: 12px; }
+.desktop-filter-form .view-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
+.desktop-filter-footer { display: flex; align-items: end; justify-content: space-between; gap: 12px; }
 .desktop-filter-form label { display: grid; gap: 4px; color: var(--muted); }
 .desktop-filter-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; color: var(--muted); }
 .desktop-frame .record-more { color: var(--muted); }

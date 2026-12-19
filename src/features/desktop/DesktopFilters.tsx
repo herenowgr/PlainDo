@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: MIT
 import { useRef, useState } from 'react';
 import { SlidersVertical } from 'lucide-react';
-import { energyLevels, isEnergyContext } from '../../core/rules/energy.ts';
+import { energyLevels } from '../../core/rules/energy.ts';
+import type { LocatedRecord } from '../../core/models/collection.ts';
+import { dueOptions, sortOptions } from '../../core/rules/views.ts';
 import type { ViewFilters } from '../../core/rules/views.ts';
+import { FilterFields, SortField } from '../inbox/ViewFilters.tsx';
 
 const low = energyLevels.find(({ label }) => label === 'Low')!.context;
 
-export function DesktopFilters({ filters, contexts, matches, quick, onChange, onSave }: {
+export function DesktopFilters({ filters, records, contexts, matches, quick, onChange, onSave }: {
   filters: ViewFilters;
+  records: readonly LocatedRecord[];
   contexts?: readonly string[];
   matches: number;
   quick: boolean;
@@ -16,10 +20,14 @@ export function DesktopFilters({ filters, contexts, matches, quick, onChange, on
 }) {
   const [draft, setDraft] = useState<ViewFilters>();
   const filterButton = useRef<HTMLButtonElement>(null);
-  const active = filters.context !== undefined || filters.energy !== undefined || filters.maxEstimate !== undefined;
-  const detail = [filters.context && `@${filters.context}`,
+  const active = Object.entries(filters).some(([field, value]) => field !== 'sort' && value !== undefined);
+  const sorted = !!filters.sort && filters.sort !== 'default';
+  const due = filters.due === 'range' ? [filters.from, filters.to].filter(Boolean).join(' – ') : filters.due && dueOptions[filters.due];
+  const detail = [filters.context && `@${filters.context}`, filters.project && `+${filters.project}`,
+    filters.priority && `Priority ${filters.priority}`, due,
     filters.maxEstimate !== undefined && (!quick || filters.maxEstimate !== 15) && `${filters.maxEstimate} min or less`,
     filters.energy && (!quick || filters.energy !== low) && `${energyLevels.find(({ context }) => context === filters.energy)?.label} energy`,
+    sorted && filters.sort && `Sorted by ${sortOptions[filters.sort]}`,
   ].filter(Boolean).join(' · ');
   const clear = () => { setDraft(undefined); onChange({ sort: filters.sort }); };
 
@@ -33,9 +41,8 @@ export function DesktopFilters({ filters, contexts, matches, quick, onChange, on
       </>}
       <button type="button" ref={filterButton} className="desktop-filter-button" aria-expanded={!!draft}
         aria-controls={draft ? 'desktop-filters' : undefined} onClick={() => setDraft(draft ? undefined : filters)}>
-        <SlidersVertical aria-hidden size="1.05em" /> Filter
+        <SlidersVertical aria-hidden size="1.05em" /> Filters and sort
       </button>
-      {active && <button type="button" className="desktop-plain-button" onClick={onSave}>Save view</button>}
     </div>
     {draft && <form className="desktop-filter-tools desktop-filter-form" id="desktop-filters" onSubmit={(event) => {
       event.preventDefault();
@@ -43,25 +50,17 @@ export function DesktopFilters({ filters, contexts, matches, quick, onChange, on
       setDraft(undefined);
       filterButton.current?.focus();
     }}>
-      {contexts && <label>Context<select value={draft.context ?? ''} onChange={(event) => setDraft({ ...draft, context: event.currentTarget.value || undefined })}>
-        <option value="">Any</option>{contexts.map((tag) => <option key={tag} value={tag}>@{tag}</option>)}
-      </select></label>}
-      <label>Time<select value={draft.maxEstimate ?? ''} onChange={(event) => setDraft({ ...draft, maxEstimate: Number(event.currentTarget.value) || undefined })}>
-        <option value="">Any</option>
-        {[5, 15, 30, 60].map((time) => <option key={time} value={time}>{time === 60 ? '1 hour' : `${time} min`}</option>)}
-      </select></label>
-      <label>Energy<select value={draft.energy ?? ''} onChange={(event) => {
-        const selected = event.currentTarget.value;
-        setDraft({ ...draft, energy: isEnergyContext(selected) ? selected : undefined });
-      }}>
-        <option value="">Any</option>{energyLevels.map(({ label, context }) => <option key={context} value={context}>{label}</option>)}
-      </select></label>
-      <button type="submit" className="desktop-filter-button">Apply</button>
+      <FilterFields records={records} filters={draft} energy contextPicker={contexts !== undefined}
+        additionalContexts={contexts} sortPicker={false} onChange={setDraft} />
+      <footer className="desktop-filter-footer">
+        <SortField value={draft.sort} onChange={(sort) => setDraft({ ...draft, sort })} />
+        <button type="submit" className="desktop-filter-button">Apply</button>
+      </footer>
     </form>}
-    {active && <div className="desktop-filter-summary">
-      {detail && <small>{detail}</small>}
-      {matches === 0 && <p role="status">No actions match these filters.</p>}
-      <button type="button" className="desktop-plain-button" onClick={clear}>Clear filters</button>
+    {(!quick || active || sorted) && <div className="desktop-filter-summary">
+      <small role="status">{matches} of {records.length} {records.length === 1 ? 'action' : 'actions'}{detail && ` · ${detail}`}</small>
+      {active && <button type="button" className="desktop-plain-button" onClick={clear}>Clear filters</button>}
+      {!draft && (active || sorted) && <button type="button" className="desktop-plain-button" onClick={onSave}>Save view</button>}
     </div>}
   </section>;
 }

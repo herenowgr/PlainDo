@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 import { Archive, Bell, Bookmark, CalendarDays, ClipboardCheck, Compass, Folder, Hourglass, House, Inbox, Layers, ListChecks, BookOpen, Tag, Zap } from 'lucide-react';
 import { useState } from 'react';
-import { energyLevels, isEnergyContext } from '../../core/rules/energy.ts';
-import { sortOptions, viewColors } from '../../core/rules/views.ts';
+import type { LocatedRecord } from '../../core/models/collection.ts';
+import { viewColors } from '../../core/rules/views.ts';
 import type { CustomView, ViewFilters } from '../../core/rules/views.ts';
 import type { AttachmentService } from '../../platform/webdav.ts';
+import { FilterFields, SortField } from '../inbox/ViewFilters.tsx';
 import { useModalDialog } from '../useModalDialog.ts';
 
 const icons = {
@@ -46,10 +47,11 @@ export async function writeDesktopViewIcon(service: AttachmentService, id: strin
   throw new Error('View icons changed while saving. Try again.');
 }
 
-export function DesktopViewEditor({ view, filters, savedIcon, contexts, views, save, close, remove }: {
+export function DesktopViewEditor({ view, filters, savedIcon, records, contexts, views, save, close, remove }: {
   view?: CustomView;
   filters?: ViewFilters;
   savedIcon?: DesktopViewIcon;
+  records: readonly LocatedRecord[];
   contexts: readonly string[];
   views: readonly CustomView[];
   save: (view: CustomView, icon?: DesktopViewIcon) => Promise<boolean | undefined>;
@@ -91,16 +93,7 @@ export function DesktopViewEditor({ view, filters, savedIcon, contexts, views, s
         .finally(() => setBusy(false));
     }}>
       <label>Name<input value={name} onChange={(event) => setName(event.currentTarget.value)} placeholder="Quick wins" required autoFocus /></label>
-      <label>Context<select value={criteria.context ?? ''} onChange={(event) => setCriteria({ ...criteria, context: event.currentTarget.value || undefined })}>
-        <option value="">Any</option>{[...new Set([...contexts, ...(criteria.context ? [criteria.context] : [])])].map((tag) => <option key={tag} value={tag}>@{tag}</option>)}
-      </select></label>
-      <label>Time<select value={criteria.maxEstimate ?? ''} onChange={(event) => setCriteria({ ...criteria, maxEstimate: Number(event.currentTarget.value) || undefined })}>
-        <option value="">Any</option>{[5, 15, 30, 60].map((time) => <option key={time} value={time}>{time === 60 ? '1 hour' : `${time} min`}</option>)}
-      </select></label>
-      <label>Energy<select value={criteria.energy ?? ''} onChange={(event) => {
-        const selected = event.currentTarget.value;
-        setCriteria({ ...criteria, energy: isEnergyContext(selected) ? selected : undefined });
-      }}><option value="">Any</option>{energyLevels.map(({ label, context }) => <option key={context} value={context}>{label}</option>)}</select></label>
+      <FilterFields records={records} filters={criteria} energy additionalContexts={contexts} sortPicker={false} onChange={setCriteria} />
       <details><summary>Icon · {icon ?? 'Current icon'}</summary><div className="desktop-view-icons" role="group" aria-label="View icon">
         {(Object.keys(icons) as DesktopViewIcon[]).map((value) => {
           const Icon = icons[value][0];
@@ -109,9 +102,7 @@ export function DesktopViewEditor({ view, filters, savedIcon, contexts, views, s
         })}
       </div></details>
       <details><summary>More details</summary>
-        <label>Sort<select value={criteria.sort ?? 'default'} onChange={(event) => setCriteria({ ...criteria, sort: event.currentTarget.value as ViewFilters['sort'] })}>
-          {Object.entries(sortOptions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select></label>
+        <SortField value={criteria.sort} onChange={(sort) => setCriteria({ ...criteria, sort })} />
         <label>Color<select value={color} onChange={(event) => setColor(event.currentTarget.value as CustomView['color'])}>
           {Object.entries(viewColors).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></label>

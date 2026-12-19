@@ -87,7 +87,8 @@ export function QuickFilters({ records, filters, shown, onChange }: {
   </div>;
 }
 
-export function FilterFields({ records, filters, onChange, sources = false, energy = false, archive = false, contextPicker = true }: {
+export function FilterFields({ records, filters, onChange, sources = false, energy = false, archive = false, contextPicker = true,
+  additionalContexts = [], sortPicker = true }: {
   records: readonly LocatedRecord[];
   filters: ViewFilters;
   onChange: (filters: ViewFilters) => void;
@@ -95,9 +96,12 @@ export function FilterFields({ records, filters, onChange, sources = false, ener
   energy?: boolean;
   archive?: boolean;
   contextPicker?: boolean;
+  additionalContexts?: readonly string[];
+  sortPicker?: boolean;
 }) {
   const choices = (field: 'contexts' | 'projects', current?: string) => {
     const values = records.flatMap(({ record }) => record[field]);
+    if (field === 'contexts') values.push(...additionalContexts);
     if (current) values.push(current);
     return [...new Set(values)].filter((value) => field !== 'contexts' || !isEnergyContext(value)).sort((a, b) => a.localeCompare(b));
   };
@@ -150,7 +154,7 @@ export function FilterFields({ records, filters, onChange, sources = false, ener
           <option value="completed">Completed</option><option value="cancelled">Cancelled</option>
         </Choice>
       </>}
-      <SortField value={filters.sort} onChange={(sort) => update({ sort })} />
+      {sortPicker && <SortField value={filters.sort} onChange={(sort) => update({ sort })} />}
     </div>
   );
 }
