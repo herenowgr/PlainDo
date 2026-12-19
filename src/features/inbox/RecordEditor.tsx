@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 import { ArrowLeft, X } from 'lucide-react';
+import { isTauri } from '@tauri-apps/api/core';
 import { windowsDesktop } from '../../platform/windows.ts';
+import { pickExternalLocation } from '../../platform/localFolder.ts';
 import { Fragment, useContext, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Select } from '../../design/Select.tsx';
@@ -10,6 +12,7 @@ import {
 } from '../../application/recordEditor.ts';
 import type { EditableFile, Fields, RelationshipDraft } from '../../application/recordEditor.ts';
 import { dueBeforeStart, mergePrerequisiteFields } from '../../application/recordDiagnostics.ts';
+import { editExternalLocations, externalLocation, externalLocationLink } from '../../application/attachments.ts';
 import type { LocatedRecord } from '../../core/models/collection.ts';
 import type { AttachmentUpload } from '../../core/models/attachments.ts';
 import { attachmentPath, fileLinkForPath, normalizeAttachmentPath } from '../../core/models/attachments.ts';
@@ -87,6 +90,7 @@ export function RecordEditor({
   const [fields, setFields] = useState<Fields>({});
   const [energy, setEnergy] = useState<EnergyContext | ''>();
   const [links, setLinks] = useState<RelationshipDraft>(parent ? { parent } : {});
+  const [externalEdits, setExternalEdits] = useState<{ removed: number[]; added: string[] }>({ removed: [], added: [] });
   const [raw, setRaw] = useState<string | undefined>(startInPlainText ? original : undefined);
   const rawInput = useRef<HTMLTextAreaElement>(null);
   const plainTextStart = useRef<string>(startInPlainText ? original : undefined);
@@ -125,6 +129,8 @@ export function RecordEditor({
   const checklists = useContext(ChecklistsContext);
   const moving = !!item && item.file !== destination;
   const name = listNames[destination];
+  const destinationFields: readonly Field[] = destination === 'projects.txt'
+    ? [...editableFields[destination], 'url'] : editableFields[destination];
   const candidate = raw === undefined ? item?.record ?? null : parseRecord(raw, destination);
   const canMergePrerequisites = item && !moving && links.after === undefined &&
     (destination === 'todo.txt' || destination === 'projects.txt') &&
@@ -164,12 +170,15 @@ export function RecordEditor({
 
   function line() {
     const active: Fields = {};
-    for (const field of editableFields[destination]) {
+    for (const field of destinationFields) {
       active[field] = field === 'contexts' && destination === 'todo.txt'
         ? draftActionContexts(originalContexts, fields.contexts, energy)
         : getValue(field);
     }
-    return draftRecordLine(original, description, active, item ? undefined : today, sourceFile);
+    // The Windows file controls are also visible in lists such as Inbox, which have no structured fields.
+    if (windowsDesktop && fields.file !== undefined) active.file = fields.file;
+    const draft = draftRecordLine(original, description, active, item ? undefined : today, sourceFile);
+    return editExternalLocations(draft, externalEdits.removed, externalEdits.added);
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -205,7 +214,7 @@ export function RecordEditor({
   }
 
   function reviewDraft() {
-    if (description !== initialRecord?.description || Object.keys(fields).length || energy !== undefined ||
+    if (description !== initialRecord?.description || Object.keys(fields).length || energy !== undefined || changedExternalLinks ||
       links.parent !== undefined || links.after !== undefined || staged.length || Object.keys(newProjects).length) {
       return line();
     }
@@ -233,18 +242,47 @@ export function RecordEditor({
       onCancel();
       return;
     }
-    if ((raw !== undefined && raw !== plainTextStart.current) || Object.keys(fields).length || energy !== undefined ||
+    if ((raw !== undefined && raw !== plainTextStart.current) || Object.keys(fields).length || energy !== undefined || changedExternalLinks ||
         links.parent !== undefined || links.after !== undefined || staged.length || Object.keys(newProjects).length) {
       setConfirmDiscard(true);
     } else onCancel(description);
   }
 
   const filePaths = getValue('file').split('\n').filter(Boolean);
+  const existingExternalLinks = initialRecord?.metadata.filter(({ key }) => key === 'path').map(({ value }) => value) ?? [];
+  const changedExternalLinks = externalEdits.added.length > 0 || externalEdits.removed.length > 0;
+  const canChooseLocation = windowsDesktop && isTauri() &&
+    (destination === 'todo.txt' || destination === 'projects.txt' || destination === 'reference.txt');
+  const externalLinks = [
+    ...existingExternalLinks.flatMap((value, index) => externalEdits.removed.includes(index) ? [] : [{
+      key: `original-${index}`, value, remove: () => setExternalEdits((state) => ({ ...state, removed: [...state.removed, index] })),
+    }]),
+    ...externalEdits.added.map((value) => ({
+      key: `added-${value}`, value, remove: () => setExternalEdits((state) => ({ ...state, added: state.added.filter((link) => link !== value) })),
+    })),
+  ];
+
+  async function chooseExternalLocation(directory: boolean) {
+    onError('');
+    try {
+      const path = await pickExternalLocation(directory);
+      if (!path) return;
+      const link = externalLocationLink(path);
+      if (!link) throw new Error('Choose a file or folder with an absolute Windows path.');
+      setExternalEdits((previous) => {
+        const kept = existingExternalLinks.filter((_, index) => !previous.removed.includes(index));
+        if ([...kept, ...previous.added].some((value) => externalLocation(value) === externalLocation(link))) return previous;
+        return { ...previous, added: [...previous.added, link] };
+      });
+    } catch (failure) {
+      report(failure);
+    }
+  }
   const isAction = destination === 'todo.txt';
-  const primaryFields = editableFields[destination].filter((field) =>
+  const primaryFields = destinationFields.filter((field) =>
     (!windowsDesktop || (field !== 'priority' && field !== 'file')) &&
     (mainFields.has(field) || (destination === 'ticklers.txt' && field === 't') || (destination === 'projects.txt' && field === 'file')));
-  const optionalFields = editableFields[destination].filter((field) => !primaryFields.includes(field) && !(isAction && field === 'est'));
+  const optionalFields = destinationFields.filter((field) => !primaryFields.includes(field) && !(isAction && field === 'est'));
   const pairPriorityAndDue = primaryFields.includes('priority') && primaryFields.includes('due');
   const projectTags = getValue('projects').split(/\s+/u).filter(Boolean);
   const contextTags = getValue('contexts').split(/\s+/u).filter(Boolean);
@@ -361,11 +399,12 @@ export function RecordEditor({
               <button type="button" className="text-button" aria-label={`Remove link to ${name}`}
                 onClick={() => setFields((previous) => ({
                   ...previous, file: filePaths.filter((_, position) => position !== index).join('\n'),
-                }))}>Remove</button>
+                }))}>{windowsDesktop ? 'Remove link' : 'Remove'}</button>
             </li>;
           })}
         </ul>}
-        {attachments && <AttachmentEditorControls paths={filePaths} staged={staged} onAdd={(path, file) => {
+        {(attachments || canChooseLocation) && <AttachmentEditorControls paths={filePaths} staged={staged}
+          onExternalLocation={canChooseLocation ? chooseExternalLocation : undefined} onAdd={(path, file) => {
           const literal = attachmentPath(path);
           if (!literal || filePaths.some((value) => normalizeAttachmentPath(value) === literal)) return;
           setFields((previous) => ({ ...previous, file: [...filePaths, literal].join('\n') }));
@@ -376,6 +415,15 @@ export function RecordEditor({
             setFields((previous) => ({ ...previous, file: [...filePaths, path].join('\n') }));
           }
         }} />}
+        {canChooseLocation && externalLinks.length > 0 && <ul className="records">
+          {externalLinks.map(({ key, value, remove }) => {
+            const label = externalLocation(value) ?? value;
+            return <li className="editor-file" key={key}>
+              <span>{label}</span>
+              <button type="button" className="text-button" aria-label={`Remove link to ${label}`} onClick={remove}>Remove link</button>
+            </li>;
+          })}
+        </ul>}
       </section>
     );
     return (
@@ -487,7 +535,7 @@ export function RecordEditor({
               )}
             </div>
           </details>
-          {windowsDesktop && (attachments || checklists || filePaths.length > 0) && <details className="record-editor-details" open={openDetails || undefined}>
+          {windowsDesktop && (attachments || checklists || filePaths.length > 0 || canChooseLocation) && <details className="record-editor-details" open={openDetails || undefined}>
             <summary>Files and checklists</summary>
             {renderField('file')}
           </details>}

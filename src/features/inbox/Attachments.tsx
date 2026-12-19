@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { ListChecks } from 'lucide-react';
+import { CompactDialog } from '../../design/CompactDialog.tsx';
 import { FolderEntryButton, FolderLocation } from '../../design/FolderNavigation.tsx';
 import { attachmentPath, availableAttachmentPath, fileLinkForPath, filesFolder, importName, linkablePath, normalizeAttachmentPath } from '../../core/models/attachments.ts';
 import { checklistName, isChecklistPath } from '../../core/models/checklists.ts';
@@ -8,6 +9,7 @@ import { ChecklistsContext } from '../checklists/Checklists.tsx';
 import type { AttachmentEntry, AttachmentUpload, StagedAttachment } from '../../core/models/attachments.ts';
 import type { LocatedRecord } from '../../core/models/collection.ts';
 import type { AttachmentService } from '../../platform/webdav.ts';
+import { windowsDesktop } from '../../platform/windows.ts';
 import { useModalDialog } from '../useModalDialog.ts';
 
 type AttachmentActions = {
@@ -212,12 +214,14 @@ function ImportDestination({ service, initialName, initialFolder = filesFolder, 
   </>;
 }
 
-export function AttachmentEditorControls({ paths, staged, onAdd }: {
+export function AttachmentEditorControls({ paths, staged, onAdd, onExternalLocation }: {
   paths: readonly string[];
   staged: readonly AttachmentUpload[];
   onAdd: (path: string, file?: StagedAttachment) => void;
+  onExternalLocation?: (directory: boolean) => Promise<void>;
 }) {
   const context = useContext(AttachmentsContext);
+  const [choosingMethod, setChoosingMethod] = useState(false);
   const [linkTrigger, setLinkTrigger] = useState<HTMLButtonElement>();
   const [file, setFile] = useState<StagedAttachment>();
   const importTrigger = useRef<HTMLButtonElement>(null);
@@ -229,10 +233,11 @@ export function AttachmentEditorControls({ paths, staged, onAdd }: {
   }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  if (!context) return null;
-  const { service } = context;
+  if (!context && !onExternalLocation) return null;
   const linkedPaths = new Set(paths.flatMap((path) => fileLinkForPath(path) ?? []));
   async function pick(path?: string) {
+    if (!context) return;
+    const { service } = context;
     setBusy(true);
     setError('');
     try {
@@ -251,14 +256,50 @@ export function AttachmentEditorControls({ paths, staged, onAdd }: {
     }
     finally { setBusy(false); }
   }
+  async function linkExternal(directory: boolean) {
+    if (!onExternalLocation) return;
+    setChoosingMethod(false);
+    setBusy(true);
+    setError('');
+    try { await onExternalLocation(directory); }
+    finally { setBusy(false); }
+  }
   return <div className="attachment-controls">
-    <div className="record-controls">
+    {windowsDesktop ? <div className="record-controls">
+      <button type="button" ref={importTrigger} className="text-button" aria-haspopup="dialog" aria-disabled={busy || undefined}
+        onClick={(event) => {
+          if (busy) return;
+          event.currentTarget.focus();
+          setChoosingMethod(true);
+        }}>Link a file or folder</button>
+    </div> : <div className="record-controls">
       <button type="button" className="text-button" disabled={busy} onClick={(event) => setLinkTrigger(event.currentTarget)}>Link existing file</button>
       <button type="button" ref={importTrigger} className="text-button" disabled={busy} onClick={() => void pick()}>Import file</button>
-    </div>
-    {linkTrigger && <AttachmentBrowser kind="link" service={service} trigger={linkTrigger} linkedPaths={linkedPaths}
+    </div>}
+    {choosingMethod && <CompactDialog title="Link a file or folder" onCancel={() => setChoosingMethod(false)}>
+      <ul className="records">
+        {context && <>
+          <li><button type="button" className="list-link" onClick={() => {
+            setChoosingMethod(false);
+            void pick();
+          }}>Copy a file into the collection</button></li>
+          <li><button type="button" className="list-link" onClick={() => {
+            setChoosingMethod(false);
+            setLinkTrigger(importTrigger.current ?? undefined);
+          }}>Link an existing collection file</button></li>
+        </>}
+        {onExternalLocation && <>
+          <li><button type="button" className="list-link" onClick={() => void linkExternal(false)}>Link external file</button></li>
+          <li><button type="button" className="list-link" onClick={() => void linkExternal(true)}>Link external folder</button></li>
+        </>}
+      </ul>
+      <div className="record-controls">
+        <button type="button" className="text-button" data-android-back onClick={() => setChoosingMethod(false)}>Cancel</button>
+      </div>
+    </CompactDialog>}
+    {context && linkTrigger && <AttachmentBrowser kind="link" service={context.service} trigger={linkTrigger} linkedPaths={linkedPaths}
       onLink={(path) => { onAdd(path); setLinkTrigger(undefined); }} onCopy={pick} onCancel={() => setLinkTrigger(undefined)} />}
-    {file && <ImportDestination service={service} initialName={file.name} trigger={importTrigger.current}
+    {context && file && <ImportDestination service={context.service} initialName={file.name} trigger={importTrigger.current}
       occupied={new Set([...context.occupied(), ...linkedPaths, ...staged.map(({ path }) => path)])}
       onChoose={(path) => { onAdd(path, file); unclaimed.current = undefined; setFile(undefined); }}
       onCancel={() => { unclaimed.current?.(); unclaimed.current = undefined; setFile(undefined); }} />}

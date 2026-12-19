@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
-import { fileLinkForPath, linkablePath } from '../core/models/attachments.ts';
+import { decodeLinkValue, fileLinkForPath, linkablePath } from '../core/models/attachments.ts';
 import type { AttachmentUpload } from '../core/models/attachments.ts';
 import type { Collection, LocatedRecord } from '../core/models/collection.ts';
 import { readRecords } from '../core/models/collection.ts';
 import { collectionFiles } from '../core/models/document.ts';
 import { parseDocument } from '../core/parser/parseDocument.ts';
+import { encodeMetadataValue, metadataToken } from '../core/parser/tokens.ts';
 import { rewriteTokens } from '../core/serializer/recordText.ts';
 import { serializeDocument } from '../core/serializer/serializeDocument.ts';
 import { advanceJournal } from '../repository/localJournal.ts';
@@ -13,6 +14,27 @@ import type { PreviewState } from '../repository/previewCollection.ts';
 
 export function fileLinks(raw: string): string[] {
   return parseDocument(raw).lines.flatMap(({ record }) => record?.metadata.flatMap(({ key, value }) => key === 'file' ? [value] : []) ?? []);
+}
+
+export function externalLocation(value: string) {
+  const path = decodeLinkValue(value);
+  if (!/^(?:\/|[a-z]:\/)/iu.test(path) || /[\\\u0000-\u001f\u007f]/u.test(path)) return;
+  return path;
+}
+
+export function externalLocationLink(path: string) {
+  const value = encodeMetadataValue('file', path.replace(/\\/gu, '/'));
+  return externalLocation(value) === undefined ? undefined : value;
+}
+
+export function editExternalLocations(raw: string, removed: readonly number[], added: readonly string[]) {
+  let index = 0;
+  const updated = removed.length ? rewriteTokens(raw, (token) =>
+    metadataToken(token)?.key === 'path' && removed.includes(index++) ? null : token,
+  ) : raw;
+  if (!added.length) return updated;
+  const body = updated.trimEnd();
+  return `${body} ${added.map((value) => `path:${value}`).join(' ')}${updated.slice(body.length)}`;
 }
 
 export function operationWaitsForFile(operation: PendingOperation, destinations: readonly { path: string }[]) {

@@ -97,7 +97,10 @@ export function Help({ storage, onBack }: { storage?: StorageProvider; onBack: (
         <p><b>Waiting For:</b> note who you are waiting for. Tap the circle when it arrives.</p>
         <p><b>Ticklers:</b> on its reminder date, an item moves to Inbox by itself.</p>
         <p><b>Someday / Maybe:</b> when you are ready, use Move to.</p>
-        <p><b>Reference:</b> open its links and files from the list.</p>
+        <p><b>Reference:</b> open its links and files from the list. In Actions, Projects and Reference, use
+          <b> More details → URLs</b> to enter one web address per line.</p>
+        <p>On Windows, <b>Link external file</b> and <b>Link external folder</b> keep a target in its existing location.
+          Android shows the stored path.</p>
         <p><b>Horizons:</b> statements grouped from Areas of Focus (2) to Purpose &amp; Principles (5).</p>
         <p><b>Archive:</b> completed and cancelled items, with their dates and priority when available. <b>Restore</b> returns an item to its list and names the destination.</p>
       </Topic>

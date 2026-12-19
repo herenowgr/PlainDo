@@ -25,7 +25,7 @@ import { canMoveRecordTo, editableFiles, FieldError, listNames, projectSuggestio
 import { addContext, changeContext, contextCatalog } from '../../application/contextCatalog.ts';
 import { ContextSettings } from '../settings/ContextSettings.tsx';
 import type { EditableFile, RelationshipDraft } from '../../application/recordEditor.ts';
-import { addStagedUploads, occupiedAttachmentPaths, redirectUpload, replaceFileLink, unusedQueuedUploads } from '../../application/attachments.ts';
+import { addStagedUploads, externalLocation, occupiedAttachmentPaths, redirectUpload, replaceFileLink, unusedQueuedUploads } from '../../application/attachments.ts';
 import {
   archiveClosedRecord, archiveOrigin, canRestoreAsDuplicate, closeRecordChange, closureImpact,
   deleteRecord, deletionImpact, keepDateValue, removeMissingPrerequisites, removeParentLink, restoreRecord,
@@ -88,7 +88,7 @@ import { undoNoticeTimeout } from '../../design/undoTimeout.ts';
 import { groupedUndo } from '../../application/undoGroup.ts';
 import { DesktopFrame } from '../desktop/DesktopFrame.tsx';
 import { windowsDesktop } from '../../platform/windows.ts';
-import { preflightFolderWrite, stageDesktopFile } from '../../platform/localFolder.ts';
+import { openExternalLocation, preflightFolderWrite, stageDesktopFile } from '../../platform/localFolder.ts';
 import { DesktopImport } from '../desktop/DesktopImport.tsx';
 import { DesktopToday } from '../desktop/DesktopToday.tsx';
 import { DesktopFilters } from '../desktop/DesktopFilters.tsx';
@@ -192,7 +192,7 @@ function undoSnapshotKey({ undo, occurrences, ticklerHold }: PreviewState) {
       : value);
 }
 
-const presentedFields = new Set(['due', 't', 'rec', 'who', 'h', 'url', 'file', 'id', 'parent', 'after', 'from', 'pri', 'status', 'est', weeklyReviewField, weeklyReviewRun]);
+const presentedFields = new Set(['due', 't', 'rec', 'who', 'h', 'url', 'file', 'path', 'id', 'parent', 'after', 'from', 'pri', 'status', 'est', weeklyReviewField, weeklyReviewRun]);
 
 const listIcons: Record<CollectionFile, LucideIcon> = {
   'inbox.txt': Inbox,
@@ -1871,6 +1871,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
               </div>
             ) : <p className="empty">This project is unavailable.</p>}
           </header>
+          {project && <RecordLocations row={project} />}
           {!windowsDesktop && project && metadataValues(project, 'file').length > 0 && <section aria-labelledby="project-files-heading">
             <h2 id="project-files-heading">Files</h2>
             <RecordFileLinks row={project} paths={metadataValues(project, 'file')} />
@@ -2483,7 +2484,6 @@ function RecordRow({ row, today, edit, move, addSubtask, lifecycle, compact = fa
     ...row.record.creationDate ? [{ text: `Created ${row.record.creationDate}` }] : [],
     { text: origin ? listNames[origin] : 'Unknown original list' });
   }
-  const links = row.file === 'reference.txt' ? metadataValues(row, 'url') : [];
   for (const label of invalidLeadingDateLabels(row.record)) details.push({ text: label });
   const paths = metadataValues(row, 'file');
   const canMove = !isArchived && row.file !== 'horizons.txt' && (!isProject || row.record.status === 'open');
@@ -2519,9 +2519,7 @@ function RecordRow({ row, today, edit, move, addSubtask, lifecycle, compact = fa
             </button>
           )}
           {isArchived && <ClosedRecordDiagnostics problems={problems} />}
-          {links.map((url, index) => /^https?:\/\//iu.test(url)
-            ? <a key={index} href={url} target="_blank" rel="noreferrer">{url}</a>
-            : <small key={index}>{url}</small>)}
+          <RecordLocations row={row} />
           {showFiles && <RecordFileLinks row={row} paths={paths} />}
           {subtasks && <button type="button" className="text-button subtask-disclosure" aria-expanded={expanded} aria-controls={subtasksId}
             onClick={() => setExpanded(!expanded)}>
@@ -2580,4 +2578,43 @@ function ClosedRecordDiagnostics({ problems }: { problems?: readonly string[] })
     <summary className="record-review-warning">Record details need review</summary>
     <ul>{problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
   </details>;
+}
+
+function RecordLocations({ row }: { row: LocatedRecord }) {
+  const [pathError, setPathError] = useState<{ value: string; message: string }>();
+  const links = row.file === 'reference.txt' || row.file === 'todo.txt' || row.file === 'projects.txt'
+    ? metadataValues(row, 'url') : [];
+  const paths = metadataValues(row, 'path');
+  if (!links.length && !paths.length) return null;
+  return <div className="record-locations">
+    {links.map((url, index) => {
+      try {
+        const { protocol } = new URL(url);
+        if (/^https?:\/\//iu.test(url) && (protocol === 'http:' || protocol === 'https:')) {
+          return <a key={index} href={url} target="_blank" rel="noopener noreferrer">{url}</a>;
+        }
+      } catch {
+        // Keep malformed imported values visible so the user can edit them.
+      }
+      return <small key={index}>Invalid web link: {url}</small>;
+    })}
+    {paths.map((value, index) => {
+      const location = externalLocation(value);
+      if (location && windowsDesktop && isTauri()) {
+        return <div key={`path-${index}`}>
+          <button type="button" className="text-button record-external-location" title={value}
+            onClick={() => {
+              setPathError(undefined);
+              void openExternalLocation(location).catch((failure) => {
+                if (failure instanceof Error) setPathError({ value, message: failure.message });
+              });
+            }}>Open external location: {location}</button>
+          {pathError?.value === value && <p className="error" role="alert">{pathError.message}</p>}
+        </div>;
+      }
+      return <small key={`path-${index}`} title={value}>
+        {location ? `External location: ${location}` : `Invalid external path: ${value}`}
+      </small>;
+    })}
+  </div>;
 }

@@ -73,8 +73,9 @@ pub async fn windows_folder_native(app: tauri::AppHandle, payload: Value) -> Res
 fn dispatch(app: &tauri::AppHandle, payload: &Value) -> io::Result<Value> {
     let folder = app.state::<WindowsFolder>();
     let action = field(payload, "action")?;
-    if matches!(action, "folder_pick" | "attachment_pick") {
-        let directory = action == "folder_pick";
+    if matches!(action, "folder_pick" | "attachment_pick" | "external_location_pick") {
+        let directory =
+            action == "folder_pick" || (action == "external_location_pick" && payload["directory"] == true);
         let owner = app
             .get_webview_window("main")
             .and_then(|window| window.hwnd().ok())
@@ -83,6 +84,12 @@ fn dispatch(app: &tauri::AppHandle, payload: &Value) -> io::Result<Value> {
             .join()
             .map_err(|_| io::Error::other("The Windows folder picker did not finish."))??;
         if let Some(path) = picked {
+            if action == "external_location_pick" {
+                let path = path.to_str().ok_or_else(|| {
+                    io::Error::other("This location cannot be represented in GTD.txt.")
+                })?;
+                return Ok(json!({ "path": path }));
+            }
             if !directory {
                 return stage(&folder, &path);
             }
@@ -94,6 +101,10 @@ fn dispatch(app: &tauri::AppHandle, payload: &Value) -> io::Result<Value> {
             return Ok(account(&path));
         }
         return Ok(json!({}));
+    }
+    if action == "external_location_open" {
+        let path = external_target(field(payload, "path")?)?;
+        return open(path.as_os_str());
     }
     if action == "open_external" {
         let url = field(payload, "url")?;
@@ -619,6 +630,43 @@ fn wide(text: &OsStr) -> Vec<u16> {
     text.encode_wide().chain([0]).collect()
 }
 
+fn external_target(value: &str) -> io::Result<&Path> {
+    use std::path::{Component, Prefix};
+
+    let path = Path::new(value);
+    if !path.is_absolute()
+        || !matches!(path.components().next(), Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::UNC(_, _)))
+        || value.chars().any(char::is_control)
+        || value.get(2..).is_some_and(|tail| tail.contains(':'))
+    {
+        return Err(io::Error::other("Choose an absolute Windows file or folder path."));
+    }
+    let target = path.canonicalize().map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            io::Error::other("This location is missing or unavailable on this device.")
+        } else {
+            io::Error::other("Windows could not access this location.")
+        }
+    })?;
+    let metadata = target.metadata()?;
+    if metadata.is_file() {
+        let runnable = |path: &Path| {
+            path.extension().and_then(OsStr::to_str).is_some_and(|extension| matches!(
+                extension.to_ascii_lowercase().as_str(),
+                "exe" | "com" | "bat" | "cmd" | "msi" | "msp" | "scr" | "ps1" | "vbs" |
+                    "vbe" | "js" | "jse" | "wsf" | "lnk" | "url" | "reg" | "hta"
+            ))
+        };
+        if runnable(path) || runnable(&target) {
+            return Err(io::Error::other("Use File Explorer to open this type of file."));
+        }
+    } else if !metadata.is_dir() {
+        return Err(io::Error::other("This location is not a file or folder."));
+    }
+    Ok(path)
+}
+
 fn open(target: &OsStr) -> io::Result<Value> {
     let target = wide(target);
     let result = unsafe {
@@ -642,6 +690,19 @@ fn open(target: &OsStr) -> io::Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn external_targets_must_exist_and_cannot_launch_programs() -> io::Result<()> {
+        let directory = std::env::current_dir()?;
+        let file = directory.join("Cargo.toml");
+        assert_eq!(external_target(directory.to_str().unwrap())?, directory);
+        assert_eq!(external_target(file.to_str().unwrap())?, file);
+        assert!(external_target("Cargo.toml").is_err());
+        assert!(external_target(file.join("absent").to_str().unwrap()).is_err());
+        let executable = std::env::current_exe()?;
+        assert!(external_target(executable.to_str().unwrap()).is_err());
+        Ok(())
+    }
 
     #[test]
     fn existing_collection_reads_and_conditional_writes() -> io::Result<()> {

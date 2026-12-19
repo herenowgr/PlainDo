@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addStagedUploads, redirectUpload, replaceFileLink, unusedQueuedUploads } from '../src/application/attachments.ts';
+import { addStagedUploads, editExternalLocations, externalLocation, externalLocationLink, redirectUpload, replaceFileLink, unusedQueuedUploads } from '../src/application/attachments.ts';
 import { attachmentPath, availableAttachmentPath, fileLinkForPath, importName, isAttachmentUpload, linkablePath } from '../src/core/models/attachments.ts';
 import { emptyCollection, readRecords } from '../src/core/models/collection.ts';
 import { decodeJournal, journalChange } from '../src/repository/localJournal.ts';
@@ -9,6 +9,24 @@ import { syncAttachmentUploads } from '../src/sync/webdav/attachments.ts';
 import { openDavJournal, syncCollection } from '../src/sync/webdav/sync.ts';
 
 const id = '41f531f4-c41a-400a-834f-7c3d69559a6a';
+
+test('external locations require an absolute path and decode their original value once', () => {
+  assert.equal(externalLocation('d:/Folder%20One/ιδέες%2520.txt'), 'd:/Folder One/ιδέες%20.txt');
+  assert.equal(externalLocation('/mnt/shared/50%25off'), '/mnt/shared/50%off');
+  assert.equal(externalLocation('/mnt/shared/50%off'), '/mnt/shared/50%off');
+  for (const path of ['relative/file', 'D:relative', 'D:%5cFolder', 'content://sample/Document', '/mnt/%00']) {
+    assert.equal(externalLocation(path), undefined);
+  }
+});
+
+test('editing external links preserves the remaining occurrences and their original text', () => {
+  const raw = 'Review  path:D:/One note:a:b path:D:/Existing%2520.pdf file:notes/a.txt  ';
+  assert.equal(editExternalLocations(raw, [], []), raw);
+  const link = externalLocationLink('D:\\Γραφείο\\50% report.pdf');
+  assert.equal(link, 'D:/Γραφείο/50%25%20report.pdf');
+  assert.equal(editExternalLocations(raw, [0], [link]),
+    'Review note:a:b path:D:/Existing%2520.pdf file:notes/a.txt path:D:/Γραφείο/50%25%20report.pdf  ');
+});
 
 test('resolves literal collection paths and suggests a fresh portable import name', () => {
   // BF-09: spaces are written as %20 in file: values and decoded for access.
