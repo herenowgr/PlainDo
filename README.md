@@ -52,7 +52,8 @@ More about PlainDo, GTD and the GTD.txt format at **[plaindo.eu](https://plaindo
 - **Projects** show available actions, blocked actions and waiting items. Use **Without next action or waiting item** to find active projects with neither an available action nor an open Waiting For item. Add an action or a waiting item directly from a project. Move a project to Someday / Maybe to defer it while keeping its linked items.
 - **Subtasks and dependencies:** break an action into steps, or let "Book the hotel" wait until "Compare flights" is done.
 - **Ticklers** come back to your Inbox on their date.
-- **Repeats** every few days, weeks, months or years: the next occurrence is created when you complete one.
+- **Repeats** every few days, weeks, months or years. If several rules apply, choose one or complete without repeating.
+- **Archive** shows the original list, priority and available dates. Restore names the destination and supports Undo.
 - **Contexts, priorities, start and due dates, time estimates and energy**, all through forms, so you never type `key:value` by hand. You can still edit a record as plain text.
 - **Undo** for completing, moving, deleting and other changes. The Undo notice stays for five seconds (longer with TalkBack or Android's "Time to take action" setting), and the same action repeated while it is visible, such as deleting three items, is undone in one tap.
 

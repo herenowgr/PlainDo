@@ -99,12 +99,14 @@ export function Help({ storage, onBack }: { storage?: StorageProvider; onBack: (
         <p><b>Someday / Maybe:</b> when you are ready, use Move to.</p>
         <p><b>Reference:</b> open its links and files from the list.</p>
         <p><b>Horizons:</b> statements grouped from Areas of Focus (2) to Purpose &amp; Principles (5).</p>
-        <p><b>Archive:</b> completed and cancelled items. <b>Restore</b> returns an item to its list.</p>
+        <p><b>Archive:</b> completed and cancelled items, with their dates and priority when available. <b>Restore</b> returns an item to its list and names the destination.</p>
       </Topic>
       <Topic title="Dates and repeats">
         <p><b>Start date:</b> the action appears in Next Actions from that day. <b>Due date:</b> the last day; overdue items are marked.</p>
         <p><b>Repeat:</b> every so many days, weeks, months or years, counted <b>After completion</b> or <b>On schedule</b>.
           Completing a repeating action creates the next one. Cancelling it does not.</p>
+        <p>When the completion dialog shows several repeat rules, choose one or choose <b>Complete without repeating</b>.
+          If it shows several project tags, choose the one to carry forward or choose <b>No project</b>.</p>
         <p>An invalid or repeated start or due date, or a next date outside the supported range, prevents a new occurrence.
           You can still complete the action. A monthly or yearly repeat that lands
           in a shorter month uses its last day. An on-schedule repeat then continues from the saved date.</p>

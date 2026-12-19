@@ -35,6 +35,8 @@ test('a tickler notice never absorbs a user action', () => {
 
 test('grouped messages name the count and the list', () => {
   assert.equal(groupedMessage('Moved to Someday/Maybe', 2), '2 items moved to Someday/Maybe');
+  assert.equal(groupedMessage('Restored to Waiting For', 2), '2 items restored to Waiting For');
+  assert.equal(groupedMessage('Added as a new action to All Actions', 2), '2 items added as new actions to All Actions');
   assert.equal(groupedMessage('Completed and archived', 4), '4 items completed and archived');
   assert.equal(groupedMessage('Weekly Review rescheduled', 2), 'Weekly Review rescheduled (2)');
 });

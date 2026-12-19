@@ -70,7 +70,7 @@ import { readPreview } from '../../repository/previewCollection.ts';
 import type { PreviewState } from '../../repository/previewCollection.ts';
 import { horizons, RecordEditor } from './RecordEditor.tsx';
 import { CompletionDialog, DestructiveDialog } from './LifecyclePanel.tsx';
-import type { DestructiveRequest, LifecycleRequest } from './LifecyclePanel.tsx';
+import type { DestructiveRequest, LifecycleRequest, RecurrenceSelection } from './LifecyclePanel.tsx';
 import { MyViews, ResultRows, SavedViewScreen, SearchScreen, ViewEditor, ViewLink } from './QueryScreens.tsx';
 import type { SearchSource } from './QueryScreens.tsx';
 import { FilterFields, FilterPanel, QuickFilters } from './ViewFilters.tsx';
@@ -223,6 +223,12 @@ function savedListOptions(): ListOptions {
 
 function list(name: ListPage) {
   return { kind: 'list' as const, name };
+}
+
+function closedRecordPriority(row: LocatedRecord): string | undefined {
+  if (row.record.priority) return row.record.priority;
+  const legacy = metadataValues(row, 'pri');
+  return legacy.length === 1 && /^[A-Z]$/.test(legacy[0]) ? legacy[0] : undefined;
 }
 
 function listTitle(name: Exclude<ListPage, 'Home'>): string {
@@ -1350,10 +1356,10 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
 
   function applyClose(
     item: LocatedRecord, outcome: 'completed' | 'cancelled', from: ListPage, fromProject?: string,
-    descendants?: DescendantChoice, cancelExclusive?: boolean,
+    descendants?: DescendantChoice, cancelExclusive?: boolean, recurrence?: RecurrenceSelection,
   ) {
     try {
-      const { collection, proof } = closeRecordChange(state.collection, item, { outcome, date: localDate(), descendants, cancelExclusive });
+      const { collection, proof } = closeRecordChange(state.collection, item, { outcome, date: localDate(), descendants, cancelExclusive, recurrence });
       const message = proof ? 'Completed · next occurrence created'
         : outcome === 'completed' ? 'Completed and archived' : 'Cancelled and archived';
       if (outcome === 'completed') completionHaptic();
@@ -1392,10 +1398,14 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       } else if (action === 'unlinkMissing') {
         void commit(removeMissingPrerequisites(state.collection, item), 'Dependency removed', browse(from, fromProject));
       } else if (action === 'restore') {
+        const destination = archiveOrigin(item);
+        if (!destination) throw new Error('This archive entry has no valid original list.');
         const proof = verified.get(item.raw);
         const duplicate = canRestoreAsDuplicate(item) && !proof;
         const collection = restoreRecord(state.collection, item, duplicate ? { duplicateOn: localDate() } : { proof });
-        void commit(collection, duplicate ? 'Added as a new action' : 'Item restored', list('done.txt'));
+        const destinationName = listTitle(destination);
+        const message = duplicate ? `Added as a new action to ${destinationName}` : `Restored to ${destinationName}`;
+        void commit(collection, message, list('done.txt'));
       } else if (action === 'delete' || action === 'cancel') {
         const request: DestructiveRequest = action === 'delete'
           ? { kind: 'delete', ...deletionImpact(state.collection, item) }
@@ -1405,7 +1415,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         const reason = actions.completionBlock(item);
         if (reason) throw new Error(reason);
         const impact = closureImpact(state.collection, item, today);
-        if (!impact.descendants && item.file !== 'projects.txt' && !impact.recurrenceWarning) {
+        if (!impact.descendants && item.file !== 'projects.txt' && !impact.recurrenceWarning && !impact.recurrenceChoices) {
           applyClose(item, 'completed', from, fromProject);
         } else {
           confirmRecord({ kind: 'complete', ...impact });
@@ -1698,9 +1708,9 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
 
       {recordDialog && (recordDialog.request.kind === 'complete' ? (
         <CompletionDialog item={recordDialog.item} request={recordDialog.request} trigger={recordDialog.trigger}
-          onCancel={() => setRecordDialog(undefined)} onClose={(choice, exclusive) => {
+          onCancel={() => setRecordDialog(undefined)} onClose={(choice, exclusive, recurrence) => {
             setRecordDialog(undefined);
-            applyClose(recordDialog.item, 'completed', recordDialog.from, recordDialog.fromProject, choice, exclusive);
+            applyClose(recordDialog.item, 'completed', recordDialog.from, recordDialog.fromProject, choice, exclusive, recurrence);
           }} />
       ) : <DestructiveDialog item={recordDialog.item} request={recordDialog.request} trigger={recordDialog.trigger}
         onDismiss={() => setRecordDialog(undefined)} onConfirm={(exclusive) => {
@@ -2374,7 +2384,8 @@ function RecordRow({ row, today, edit, move, addSubtask, lifecycle, compact = fa
   }
   const deadlineWarning = dueDateWarning(row);
   if (deadlineWarning) details.push({ text: deadlineWarning });
-  if (row.record.priority) details.push({ text: `(${row.record.priority})`, tone: 'priority' });
+  const priority = row.record.status === 'open' ? row.record.priority : closedRecordPriority(row);
+  if (priority) details.push({ text: `(${priority})`, tone: 'priority' });
   for (const tag of row.record.contexts.filter((name) => !isEnergyContext(name))) {
     details.push({ text: `@${tag}`, tone: 'context' });
   }
@@ -2423,7 +2434,8 @@ function RecordRow({ row, today, edit, move, addSubtask, lifecycle, compact = fa
     const origin = archiveOrigin(row);
     details.unshift({ text: row.record.status === 'open' ? 'Unrecognized archive entry'
       : row.record.status === 'cancelled' ? 'Cancelled' : 'Completed' },
-    ...row.record.closureDate ? [{ text: row.record.closureDate }] : [],
+    ...row.record.closureDate ? [{ text: `Closed ${row.record.closureDate}` }] : [],
+    ...row.record.creationDate ? [{ text: `Created ${row.record.creationDate}` }] : [],
     { text: origin ? listNames[origin] : 'Unknown original list' });
   }
   const links = row.file === 'reference.txt' ? metadataValues(row, 'url') : [];

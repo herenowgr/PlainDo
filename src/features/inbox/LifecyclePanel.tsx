@@ -5,7 +5,13 @@ import type { LocatedRecord } from '../../core/models/collection.ts';
 
 export type LifecycleRequest = {
   descendants: number; exclusive: number; blockedDescendant?: string; recurrenceWarning?: string; members?: number;
+  recurrenceChoices?: {
+    rules: { value: string; warning?: string }[];
+    chooseRule: boolean;
+    projects: string[];
+  };
 };
+export type RecurrenceSelection = { rule?: string | null; project?: string | null };
 
 export type DestructiveRequest =
   | { kind: 'cancel'; descendants: number; dependents: number; exclusive: number }
@@ -29,11 +35,23 @@ export function CompletionDialog({ item, request, trigger, onCancel, onClose }: 
   request: LifecycleRequest;
   trigger: HTMLElement | null;
   onCancel: () => void;
-  onClose: (choice?: DescendantChoice, cancelExclusive?: boolean) => void;
+  onClose: (choice?: DescendantChoice, cancelExclusive?: boolean, recurrence?: RecurrenceSelection) => void;
 }) {
   const [cancelExclusive, setCancelExclusive] = useState(false);
+  const [rule, setRule] = useState('');
+  const [project, setProject] = useState('');
   const dialog = useRecordDialog(trigger);
   const requestTitle = item.record.description || item.raw;
+  const choices = request.recurrenceChoices;
+  const selectedRule = choices?.rules[choices.chooseRule ? Number.parseInt(rule, 10) : 0];
+  const projectOptions = selectedRule && !selectedRule.warning ? choices?.projects : undefined;
+  const skipRepeat = rule === 'skip' || project === 'skip';
+  const ready = !choices || skipRepeat || !!selectedRule && (!projectOptions?.length || project !== '');
+  const recurrence = choices ? {
+    rule: skipRepeat ? null : selectedRule?.value,
+    project: project === 'none' ? null : projectOptions?.[Number.parseInt(project, 10)],
+  } : undefined;
+  const warning = selectedRule?.warning ?? request.recurrenceWarning;
 
   return (
     <dialog ref={dialog} className="completion-dialog" aria-labelledby="completion-heading"
@@ -54,17 +72,40 @@ export function CompletionDialog({ item, request, trigger, onCancel, onClose }: 
           {request.members} open {request.members === 1 ? 'item keeps' : 'items keep'} the project tag and will show “no active project” for review.
         </p>
       )}
-      {request.recurrenceWarning && <p className="destination" role="note">{request.recurrenceWarning}</p>}
+      {choices?.chooseRule && (
+        <label className="completion-choice">
+          <span>Repeat for the next occurrence</span>
+          <select value={rule} onChange={(event) => { setRule(event.currentTarget.value); setProject(''); }}>
+            <option value="" disabled>Choose a repeat</option>
+            {choices.rules.map(({ value }, index) => <option key={value} value={index}>rec:{value}</option>)}
+            <option value="skip">Complete without repeating</option>
+          </select>
+        </label>
+      )}
+      {!!projectOptions?.length && (
+        <label className="completion-choice">
+          <span>Project for the next occurrence</span>
+          <select value={project} onChange={(event) => setProject(event.currentTarget.value)}>
+            <option value="" disabled>Choose a project</option>
+            {projectOptions.map((tag, index) => <option key={tag} value={index}>+{tag}</option>)}
+            <option value="none">No project</option>
+            {!choices?.chooseRule && <option value="skip">Complete without repeating</option>}
+          </select>
+        </label>
+      )}
+      {warning && <p className="destination" role="note">{warning}</p>}
       {request.blockedDescendant && <p className="destination">{request.blockedDescendant}</p>}
       <div className="record-controls">
         <button type="button" className="text-button" data-android-back autoFocus onClick={onCancel}>Keep open</button>
         {request.descendants > 0 ? (
           <>
-            <button type="button" className="primary" disabled={!!request.blockedDescendant}
-              onClick={() => onClose('complete')}>Complete all</button>
-            <button type="button" className="text-button" onClick={() => onClose('cancel')}>Cancel remaining subtasks</button>
+            <button type="button" className="primary" disabled={!!request.blockedDescendant || !ready}
+              onClick={() => onClose('complete', false, recurrence)}>Complete all</button>
+            <button type="button" className="text-button" disabled={!ready}
+              onClick={() => onClose('cancel', false, recurrence)}>Cancel remaining subtasks</button>
           </>
-        ) : <button type="button" className="primary" onClick={() => onClose(undefined, cancelExclusive)}>Complete</button>}
+        ) : <button type="button" className="primary" disabled={!ready}
+          onClick={() => onClose(undefined, cancelExclusive, recurrence)}>Complete</button>}
       </div>
     </dialog>
   );
