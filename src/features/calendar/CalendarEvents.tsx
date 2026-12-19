@@ -24,6 +24,7 @@ import { useCalendarReschedule } from './useCalendarReschedule.tsx';
 import type { CalendarDragSource } from './useCalendarReschedule.tsx';
 
 type Mode = 'day' | 'week' | 'month' | 'agenda';
+export type CalendarRange = { mode: Mode; date: string };
 const modes: Record<Mode, string> = { day: 'Day', week: 'Week', month: 'Month', agenda: 'Agenda' };
 const dayLabels = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const monthLabels = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -56,12 +57,13 @@ export function TodayCalendarCount({ account, cache }: { account: CalendarAccoun
   return preparing ? null : <>{events.length} today</>;
 }
 
-export function CalendarEvents({ account, sync, onClose, trigger, searchResult, initialMode = 'month', initialDate, inline = false }: {
+export function CalendarEvents({ account, sync, onClose, trigger, searchResult, initialMode = 'month', initialDate, inline = false, onManage }: {
   account: CalendarAccount; sync: CalendarSync; onClose: () => void; trigger: HTMLButtonElement | null;
   searchResult?: CalendarOccurrence;
   initialMode?: Mode;
   initialDate?: string;
   inline?: boolean;
+  onManage?: (range: CalendarRange) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -191,7 +193,7 @@ export function CalendarEvents({ account, sync, onClose, trigger, searchResult, 
         {(Object.entries(modes) as [Mode, string][]).map(([key, label]) => <button key={key} type="button" className="text-button"
           aria-pressed={mode === key} onClick={() => { if (key !== mode) { setDayOrigin(undefined); setMode(key); } }}>{label}</button>)}
       </nav>
-      {inline ? <DesktopCalendarVisibility manage /> : <CalendarVisibilityButton />}
+      {inline ? <DesktopCalendarVisibility onManage={onManage && (() => onManage({ mode, date }))} /> : <CalendarVisibilityButton />}
       {inline ? <div className="desktop-calendar-range">
         <h3 ref={period} tabIndex={-1} aria-current={currentDay ? 'date' : undefined}>{title}</h3>
         <div className="record-controls">

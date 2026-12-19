@@ -4,6 +4,25 @@ import { captureShortcutLabel, useCaptureShortcut } from './captureShortcut.ts';
 
 export type DesktopSetting = 'Storage' | 'Calendar' | 'Contexts' | 'Appearance';
 
+const categories = {
+  Storage: FolderOpen,
+  Calendar: CalendarDays,
+  Contexts: Tag,
+  Appearance: Settings,
+} satisfies Record<DesktopSetting, typeof Settings>;
+
+export function DesktopSettingsCategories({ active, open }: { active: DesktopSetting; open: (section: DesktopSetting) => void }) {
+  return <nav className="desktop-settings-categories" aria-label="Settings categories">
+    {(Object.keys(categories) as DesktopSetting[]).map((section) => {
+      const Icon = categories[section];
+      return <button key={section} type="button" className="desktop-nav-link" aria-current={section === active ? 'page' : undefined}
+        onClick={() => { if (section !== active) open(section); }}>
+        <span><Icon aria-hidden size="1.05em" />{section}</span>
+      </button>;
+    })}
+  </nav>;
+}
+
 export function DesktopSettings({ folder, calendars, contexts, schedule, appearance, collectionReady = true, open, setup }: {
   folder?: string;
   calendars: string;
@@ -16,9 +35,9 @@ export function DesktopSettings({ folder, calendars, contexts, schedule, appeara
 }) {
   const shortcut = useCaptureShortcut();
   const groups = [
-    { title: 'Collection', rows: [{ label: 'Storage', icon: FolderOpen, value: folder }, { label: 'Calendar', icon: CalendarDays, value: calendars }] },
-    { title: 'Workflow', rows: [{ label: 'Contexts', icon: Tag, value: `${contexts} ${contexts === 1 ? 'context' : 'contexts'}` }, { label: 'Weekly Review', icon: ClipboardCheck, value: schedule }] },
-    { title: 'App', rows: [{ label: 'Appearance', icon: Settings, value: appearance }, { label: 'Help', icon: CircleHelp }] },
+    { title: 'Collection', rows: [{ label: 'Storage', icon: categories.Storage, value: folder }, { label: 'Calendar', icon: categories.Calendar, value: calendars }] },
+    { title: 'Workflow', rows: [{ label: 'Contexts', icon: categories.Contexts, value: `${contexts} ${contexts === 1 ? 'context' : 'contexts'}` }, { label: 'Weekly Review', icon: ClipboardCheck, value: schedule }] },
+    { title: 'App', rows: [{ label: 'Appearance', icon: categories.Appearance, value: appearance }, { label: 'Help', icon: CircleHelp }] },
   ] as const;
   return <div className="desktop-settings-groups">
     <p role="status">Quick Capture · {shortcut.label}</p>

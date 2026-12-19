@@ -28,7 +28,7 @@ export function CalendarVisibilityButton({ manage = false }: { manage?: boolean 
   </>;
 }
 
-export function DesktopCalendarVisibility({ manage = false, inline = false }: { manage?: boolean; inline?: boolean } = {}) {
+export function DesktopCalendarVisibility({ onManage, inline = false }: { onManage?: () => void; inline?: boolean } = {}) {
   const calendar = useCalendar();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -90,7 +90,7 @@ export function DesktopCalendarVisibility({ manage = false, inline = false }: { 
   return <details className="desktop-calendar-visibility">
     <summary>{label}</summary>
     {options}
-    {manage && <CalendarVisibilityButton manage />}
+    {onManage && <button type="button" className="text-button calendar-visibility-button" onClick={onManage}>Manage calendars</button>}
   </details>;
 }
 

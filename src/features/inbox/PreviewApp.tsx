@@ -18,6 +18,7 @@ import { isAndroidCalendarAddress } from '../../calendar/androidEvents.ts';
 import type { CalendarOccurrence, EventDraft } from '../../calendar/events.ts';
 import { useCalendar } from '../calendar/CalendarContext.tsx';
 import { CalendarConnection, CalendarHome } from '../calendar/CalendarHome.tsx';
+import type { CalendarRange } from '../calendar/CalendarEvents.tsx';
 import { CalendarTransferContext, useTransferCalendarResources } from '../calendar/CalendarTransferContext.tsx';
 import { EventEditor } from '../calendar/EventEditor.tsx';
 import { canMoveRecordTo, editableFiles, FieldError, listNames, projectSuggestion, saveRecord } from '../../application/recordEditor.ts';
@@ -91,7 +92,7 @@ import { preflightFolderWrite, stageDesktopFile } from '../../platform/localFold
 import { DesktopImport } from '../desktop/DesktopImport.tsx';
 import { DesktopToday } from '../desktop/DesktopToday.tsx';
 import { DesktopFilters } from '../desktop/DesktopFilters.tsx';
-import { DesktopSettings } from '../desktop/DesktopSettings.tsx';
+import { DesktopSettings, DesktopSettingsCategories } from '../desktop/DesktopSettings.tsx';
 import type { DesktopSetting } from '../desktop/DesktopSettings.tsx';
 import { DesktopHelp } from '../desktop/DesktopHelp.tsx';
 import { DesktopReference } from '../desktop/DesktopReference.tsx';
@@ -126,7 +127,7 @@ type ContextPage = { kind: 'context'; name: string };
 type OverviewSubset = 'overdue' | 'follow-ups';
 type SearchPage = { kind: 'search'; from: ReturnType<typeof list> | ContextPage | { kind: 'project'; raw: string } | { kind: 'views'; id?: string } };
 type QueryPage = SearchPage | ContextPage | { kind: 'views'; id?: string; editing?: boolean; filters?: ViewFilters; origin?: SearchPage | ContextPage | ReturnType<typeof list> };
-type CalendarPage = { kind: 'calendarShortcut'; back?: Page; connectOnOpen?: boolean; range?: { mode: 'day' | 'week' | 'agenda'; date: string } };
+type CalendarPage = { kind: 'calendarShortcut'; back?: Page; connectOnOpen?: boolean; range?: CalendarRange };
 type ListScreen = { kind: 'list'; name: ListPage; backTo?: ListPage; subset?: OverviewSubset };
 
 type Page =
@@ -139,7 +140,7 @@ type Page =
   | { kind: 'share'; from: ListPage; draft: SharedDraft }
   | { kind: 'checklists'; back?: ReviewPage }
   | { kind: 'checklist'; path: string; back: Page; review?: ReturnType<typeof weeklyReview>; session?: ReviewSession; notice?: string }
-  | { kind: 'settings'; from: ListPage; section?: DesktopSetting }
+  | { kind: 'settings'; from: ListPage; section?: DesktopSetting; calendarOrigin?: CalendarPage }
   | { kind: 'weeklyReview'; from: ListPage }
   | { kind: 'help'; from: ListPage }
   | { kind: 'chooseMove'; from: ListPage; item: LocatedRecord; fromProject?: string; draft?: string }
@@ -1118,6 +1119,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   const shownSearch = page.kind === 'search' ? page : editorOrigin?.kind === 'search' ? editorOrigin : undefined;
   const shownCalendar = page.kind === 'calendarShortcut' ? page : editorOrigin?.kind === 'calendarShortcut' ? editorOrigin : undefined;
   const desktopMove = windowsDesktop && page.kind === 'chooseMove';
+  const desktopSettingsOpen = windowsDesktop && page.kind === 'settings';
   const desktopViewOrigin = windowsDesktop && page.kind === 'views' && page.editing ? page.origin : undefined;
   const desktopContext = page.kind === 'context' ? page : desktopViewOrigin?.kind === 'context' ? desktopViewOrigin : desktopEditor && page.returnTo?.kind === 'context' ? page.returnTo : undefined;
   const structuredReview = page.kind === 'checklist' && page.session ? { ...page, session: page.session } : undefined;
@@ -1529,7 +1531,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
   );
 
   function closeSettings(settings: Extract<Page, { kind: 'settings' }>) {
-    if (settings.section) navigate({ kind: 'settings', from: settings.from });
+    if (settings.calendarOrigin) navigate(settings.calendarOrigin);
+    else if (settings.section) navigate({ kind: 'settings', from: settings.from });
     else navigate(windowsDesktop ? desktopSettingsOrigin.current : list(settings.from));
   }
 
@@ -1566,7 +1569,7 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
       onClickCapture={windowsDesktop ? (event) => {
         if (suppressDragClick.current && event.detail) { event.preventDefault(); event.stopPropagation(); suppressDragClick.current = false; }
       } : undefined}>
-      <div className="page-content" ref={content}>
+      <div className={desktopSettingsOpen && page.section ? 'page-content desktop-settings-section' : 'page-content'} ref={content}>
       <p className="projects-coverage-announcement" role="status">{projectCoverageMessage}</p>
       {currentList && (
         <header className={`page-header${windowsDesktop ? ' desktop-list-header' : ''}`} ref={header}>
@@ -1605,6 +1608,8 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         <button type="button" className="text-button" data-android-back onClick={() => closeSettings(page)}><ArrowLeft aria-hidden size={18} /> Back</button>
         <h1 id="settings-heading" tabIndex={-1}>{page.section ?? 'Settings'}</h1>
       </header>}
+      {desktopSettingsOpen && page.section && <DesktopSettingsCategories active={page.section}
+        open={(section) => navigate({ ...page, section })} />}
       {syncPanel?.(journal, receive, currentList === 'Home' ? 'home' : currentList ? 'list' :
         page.kind === 'views' ? 'views' : page.kind === 'settings' && (!windowsDesktop || page.section === 'Storage') ? 'settings' : null,
         reportUnreadableList)}
@@ -1754,7 +1759,11 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         onBack={() => navigate(list(page.from))} onDiscard={() => discardShared(page)}
         onSave={(description, links, destination) => saveShared(page, description, links, destination)} />}
       {shownCalendar && (calendarState
-        ? <CalendarHome reviewRange={shownCalendar.range} connectOnOpen={shownCalendar.connectOnOpen} shortcutClose={() => navigate(shownCalendar.back ?? list('Home'))} />
+        ? <CalendarHome reviewRange={shownCalendar.range} connectOnOpen={shownCalendar.connectOnOpen}
+          shortcutClose={() => navigate(shownCalendar.back ?? list('Home'))}
+          onManage={windowsDesktop ? (range) => navigate({
+            kind: 'settings', from: 'Home', section: 'Calendar', calendarOrigin: { ...shownCalendar, range },
+          }) : undefined} />
         : <section className="query-screen">
           <button type="button" className="text-button" onClick={() => navigate(shownCalendar.back ?? list('Home'))}>
             <ArrowLeft aria-hidden size={18} /> {shownCalendar.back ? 'Weekly Review' : 'Home'}
@@ -2178,12 +2187,12 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
           navigate({ kind: 'views' });
         }
       } }}
-      calendar={{ open: calendarPaneOpen && !shownCalendar, mainOpen: !!shownCalendar,
+      calendar={desktopSettingsOpen ? undefined : { open: calendarPaneOpen && !shownCalendar, mainOpen: !!shownCalendar,
         toggle: () => setCalendarPaneOpen((open) => !open), openInMain: () => navigate({ kind: 'calendarShortcut', back: page }),
         body: <DesktopToday acceptsTask={canMoveToCalendar} onOpenDay={(date, connectOnOpen) => {
           if (page.kind !== 'calendarShortcut') navigate({ kind: 'calendarShortcut', back: page, connectOnOpen, range: { mode: 'day', date } });
         }} /> }}
-      review={desktopReview && <>{checklistBody}<footer className="desktop-review-actions" ref={setReviewFooter} /></>}
+      review={!desktopSettingsOpen && desktopReview && <>{checklistBody}<footer className="desktop-review-actions" ref={setReviewFooter} /></>}
       editor={desktopEditor && <>
         <div className="desktop-editor-content">{editorForm}</div>
         <footer className="desktop-editor-actions">

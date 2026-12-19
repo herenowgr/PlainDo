@@ -11,6 +11,7 @@ import { createAndroidCalendar, discoverAndroidCalendars, disconnectAndroidCalen
   requestAndroidCalendarPermissions, saveAndroidCalendar, supportsAndroidCalendar } from '../../platform/androidCalendar.ts';
 import { CalendarMoveStatus, CalendarSyncStatus } from './CalendarSyncPanel.tsx';
 import { DesktopCalendarVisibility } from './CalendarVisibility.tsx';
+import type { CalendarRange } from './CalendarEvents.tsx';
 import { useCalendar } from './CalendarContext.tsx';
 import type { CalendarSource } from './CalendarContext.tsx';
 import { Select } from '../../design/Select.tsx';
@@ -28,9 +29,10 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : 'The calendar could not be updated.';
 }
 
-export function CalendarHome({ settings = false, shortcutClose, reviewRange, connectOnOpen }: {
+export function CalendarHome({ settings = false, shortcutClose, reviewRange, connectOnOpen, onManage }: {
   connectOnOpen?: boolean;
-  settings?: boolean; shortcutClose?: () => void; reviewRange?: { mode: 'day' | 'week' | 'agenda'; date: string };
+  settings?: boolean; shortcutClose?: () => void; reviewRange?: CalendarRange;
+  onManage?: (range: CalendarRange) => void;
 }) {
   const calendar = useCalendar();
   // The dialog shows one account; `adding` connects a new CalDAV account.
@@ -86,7 +88,8 @@ export function CalendarHome({ settings = false, shortcutClose, reviewRange, con
     onClose={closeDialog} trigger={trigger.current} />;
   const events = showEvents && account && <Suspense fallback={<p role="status">Opening calendar…</p>}>
     <CalendarEvents account={account} sync={calendarSync} initialMode={reviewRange?.mode ?? eventMode} initialDate={reviewRange?.date}
-      inline={windowsDesktop && !!shortcutClose} onClose={shortcutClose ?? (() => setShowEvents(false))} trigger={eventTrigger.current} />
+      inline={windowsDesktop && !!shortcutClose} onClose={shortcutClose ?? (() => setShowEvents(false))} trigger={eventTrigger.current}
+      onManage={onManage} />
   </Suspense>;
 
   if (settings) {

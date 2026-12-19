@@ -285,6 +285,34 @@
 .desktop-settings-card .list-link { min-height: 45px; padding: 4px 8px; }
 .desktop-settings-card .list-link + .list-link { border-top: 1px solid var(--line); }
 .desktop-settings-value { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.desktop-settings-categories {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  margin-block-end: 16px;
+  padding-block-end: 10px;
+  border-block-end: 1px solid var(--line);
+}
+@media (min-width: 761px) {
+  .desktop-workspace > .workspace > .desktop-settings-section {
+    position: relative;
+    max-width: 1080px;
+    padding-inline-start: calc(clamp(22px, 4vw, 60px) + 196px);
+  }
+  .desktop-settings-categories {
+    position: absolute;
+    inset-block-start: 32px;
+    inset-inline-start: clamp(22px, 4vw, 60px);
+    width: 172px;
+    padding-inline-end: 12px;
+    border-block-end: 0;
+    border-inline-end: 1px solid var(--line);
+  }
+}
+@media (max-width: 760px) {
+  .desktop-settings-categories { display: flex; flex-wrap: wrap; }
+  .desktop-settings-categories .desktop-nav-link { width: auto; }
+}
 .desktop-help .page-header { margin-bottom: 20px; }
 .desktop-help details + details { margin-top: 4px; }
 .desktop-help summary { color: var(--muted); padding: 7px 12px; cursor: pointer; border-radius: 5px; }
