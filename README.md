@@ -170,7 +170,7 @@ PlainDo is in public beta and runs on **Android 7.0 or later**. It runs without 
 
 ### Download the APK
 
-1. Open the [latest release](../../releases/latest). Under **Assets**, download `PlainDo-arm64.apk` for most Android phones, or `PlainDo-x86_64.apk` for an x86-64 device or emulator.
+1. Open the [latest release](https://github.com/herenowgr/PlainDo/releases/latest). Under **Assets**, download `PlainDo-arm64.apk` for most Android phones, or `PlainDo-x86_64.apk` for an x86-64 device or emulator.
 2. Open the APK on your device. If Android asks for permission, allow the browser or file manager that opened it to install apps from that source.
 3. Open PlainDo, choose where to keep your lists, and tap **New Item** to capture your first thought.
 

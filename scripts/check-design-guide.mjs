@@ -6,12 +6,12 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const guides = ['docs/design_system/plaindo-design-system.html']
+const guides = ['docs/design-system/design-system.html']
 const problems = []
 
 // The design guide lives in docs/, which is local material and not part of the
 // public repository. Without it there is nothing to check.
-const required = [...guides, 'docs/design_system/DESIGN_SYSTEM.md']
+const required = [...guides, 'docs/design-system/design-system.md']
 if (!required.every((file) => existsSync(resolve(root, file)))) {
   console.log('Design guide not found in docs/; skipping the check')
   process.exit(0)
@@ -35,10 +35,10 @@ for (const guide of guides) {
   if (/'#L'\s*\+/.test(html)) problems.push(`${guide}: script still builds #L links`)
 }
 
-const designSystem = readFileSync(resolve(root, 'docs/design_system/DESIGN_SYSTEM.md'), 'utf8')
+const designSystem = readFileSync(resolve(root, 'docs/design-system/design-system.md'), 'utf8')
 for (const [, id] of designSystem.matchAll(/\b(DS-[A-Z]+-\d+)\b/g)) {
   const html = readFileSync(resolve(root, guides[0]), 'utf8')
-  if (!html.includes(`>${id}<`)) problems.push(`DESIGN_SYSTEM.md: rule ${id} missing from the guide`)
+  if (!html.includes(`>${id}<`)) problems.push(`design-system.md: rule ${id} missing from the guide`)
 }
 
 if (problems.length) {

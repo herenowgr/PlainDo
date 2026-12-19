@@ -6,6 +6,8 @@ coverage/
 *.apk
 *.aab
 *.apks
+*.msi
+*-setup.exe
 
 # Local configuration and signing material
 *.local
@@ -23,18 +25,26 @@ key.properties
 keystore.properties
 google-services.json
 client_secret*.json
+/.claude/settings.local.json
 
-# Local product and design material
+# Local agent instructions and product documentation
 /AGENTS.md
+/CLAUDE.md
 /APP_SPEC.md
 /BACKLOG.md
 /BUG_FIX_BACKLOG.md
 /MASTER_PROMPT.md
 /DESIGN_SYSTEM.png
 /docs/
+
+# Local brand kit, except assets used by the app and public README
 /brand/*
 !/brand/plaindo-favicon.svg
 !/brand/fonts/
 /brand/fonts/*
 !/brand/fonts/manrope-700.woff2
 !/brand/fonts/manrope-OFL.txt
+
+# OS metadata
+.DS_Store
+Thumbs.db
