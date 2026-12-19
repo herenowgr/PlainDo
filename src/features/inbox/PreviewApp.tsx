@@ -2130,23 +2130,28 @@ export function CollectionPreview({ initial, store, syncPanel, attachments, chec
         <section aria-labelledby="legacy-closed">
           <h2 id="legacy-closed">{currentList === 'done.txt' ? 'Closed items outside the Archive' : 'Closed items in this list'}</h2>
           <ul className="records">
-            {legacy.map((row) => (
-              <li key={recordKey(row)} className="record-row">
-                <div className="record-main">
-                  <div className="record-summary">
-                    <span className="record-title">{row.record.description || row.raw}</span>
-                    <small className="record-metadata">
-                      <span>{row.record.status === 'cancelled' ? 'Cancelled' : 'Completed'}</span>
-                      {row.record.closureDate && <span>{row.record.closureDate}</span>}
-                      {currentList === 'done.txt' && <span>{listTitle(row.file)}</span>}
-                      {invalidLeadingDateLabels(row.record).map((label) => <span key={label}>{label}</span>)}
-                    </small>
-                    <ClosedRecordDiagnostics problems={reviewProblems.get(recordKey(row))} />
+            {legacy.map((row) => {
+              const priority = closedRecordPriority(row);
+              return (
+                <li key={recordKey(row)} className="record-row">
+                  <div className="record-main">
+                    <div className="record-summary">
+                      <span className="record-title">{row.record.description || row.raw}</span>
+                      <small className="record-metadata">
+                        <span>{row.record.status === 'cancelled' ? 'Cancelled' : 'Completed'}</span>
+                        {priority && <span data-tone="priority">({priority})</span>}
+                        {row.record.closureDate && <span>Closed {row.record.closureDate}</span>}
+                        {row.record.creationDate && <span>Created {row.record.creationDate}</span>}
+                        {invalidLeadingDateLabels(row.record).map((label) => <span key={label}>{label}</span>)}
+                        {currentList === 'done.txt' && <span>{listTitle(row.file)}</span>}
+                      </small>
+                      <ClosedRecordDiagnostics problems={reviewProblems.get(recordKey(row))} />
+                    </div>
                   </div>
-                </div>
-                <button type="button" className="text-button" aria-label={`Archive ${row.record.description || row.raw}`} onClick={() => archiveLegacy(row)}>Archive</button>
-              </li>
-            ))}
+                  <button type="button" className="text-button" aria-label={`Archive ${row.record.description || row.raw}`} onClick={() => archiveLegacy(row)}>Archive</button>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
