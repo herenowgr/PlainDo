@@ -1,0 +1,105 @@
+/* SPDX-License-Identifier: MIT */
+/* App Lock uses the existing theme tokens from preview.css and, on Windows, desktop.css. */
+
+.app-lock-content:not([hidden]) { display: contents; }
+
+.app-lock-pending {
+  position: fixed;
+  inset: 0;
+  background: var(--background);
+}
+
+.app-lock-screen {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--background);
+  color: var(--text);
+}
+.app-lock-screen:not([open]) { display: none; }
+.app-lock-screen[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.app-lock-screen.desktop-frame[open] { grid-template-rows: var(--desktop-bar-height) minmax(0, 1fr); }
+.app-lock-screen::backdrop { background: var(--background, #18181b); }
+
+.app-lock-bar {
+  display: flex;
+  align-items: center;
+  min-height: 45px;
+  padding: env(safe-area-inset-top) 24px 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 650;
+}
+
+.app-lock-body {
+  display: grid;
+  align-content: safe center;
+  justify-items: center;
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+  padding: 28px max(16px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  text-align: center;
+}
+.app-lock-body h1 { font-size: 1.75rem; line-height: 1.25; }
+.app-lock-body p { margin: 0; max-width: 32ch; }
+.app-lock-body p:empty { display: none; }
+.app-lock-quiet { color: var(--muted); }
+
+.app-lock-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-block-end: 4px;
+  border-radius: 9px;
+  background: var(--desktop-selection, var(--surface));
+  color: var(--link);
+}
+
+.app-lock-button {
+  min-height: 48px;
+  padding: 8px 24px;
+  border: 1px solid var(--link);
+  border-radius: 6px;
+  background: var(--desktop-selection, var(--surface));
+  color: var(--text);
+  font-weight: 600;
+}
+.app-lock-button[aria-disabled="true"] { cursor: progress; opacity: .7; }
+.app-lock-secondary { border-color: var(--line); background: var(--surface); font-weight: 400; }
+
+.app-lock-form { display: grid; gap: 8px; width: min(280px, 100%); }
+.app-lock-form label { display: grid; gap: 4px; text-align: start; }
+.app-lock-form input, .app-lock-dialog input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px;
+  border: 1px solid var(--field-edge);
+  border-radius: 6px;
+  background: var(--field);
+  color: var(--text);
+}
+.app-lock-form .error { text-align: start; }
+
+.app-lock-link { text-decoration: underline; }
+.app-lock-recovery { display: grid; gap: 4px; max-width: 42ch; padding-block-start: 12px; border-block-start: 1px solid var(--line); }
+.app-lock-recovery[hidden] { display: none; }
+.app-lock-recovery h2 { margin: 0; font-size: 1rem; }
+.app-lock-recovery p { max-width: none; }
+
+/* Settings → Privacy → App Lock */
+.app-lock-card { display: grid; gap: 8px; }
+.desktop-settings-detail .app-lock-card { max-width: 760px; }
+.app-lock-card p { margin: 0; }
+.settings-section .app-lock-card p:not(.error, .app-lock-quiet) { color: var(--text); font-size: 1rem; }
+.app-lock-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.app-lock-row h3 { margin: 0; font-size: 1rem; }
+.app-lock-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-block-start: 4px; }
+.settings-section .app-lock-actions .text-button { padding-inline: 8px; }
+.app-lock-dialog input { min-width: min(320px, 70vw); }

@@ -1,0 +1,145 @@
+/* SPDX-License-Identifier: MIT */
+.attachment-controls,
+.attachment-panel {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.attachment-panel {
+  margin: 0 0 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.attachment-panel label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.attachment-panel input {
+  min-height: 48px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--field-edge);
+  border-radius: 12px;
+  background: var(--field);
+  color: var(--text);
+}
+
+.attachment-panel p { margin: 0; }
+.attachment-picker {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  border: 0;
+  color: var(--text);
+  background: var(--background);
+}
+.attachment-picker-content { display: grid; gap: 12px; max-width: 42rem; margin-inline: auto; }
+.attachment-picker-content > p { margin: 0; }
+.attachment-picker-content .folder-navigation-header:has(> .folder-location:only-child) { padding-block: 4px; }
+.editor-file { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.editor-files-heading { margin: 0; font-size: 1rem; }
+/* One linked file: the name, its menu button on the right and the open menu under both. */
+.record-file { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 48px; column-gap: 8px; align-items: start; min-width: 0; max-width: 460px; }
+.record-file > :first-child { grid-column: 1; grid-row: 1; min-width: 0; min-height: 48px; overflow-wrap: anywhere; }
+.record-file > .text-button, .file-line > .text-button { justify-content: start; padding-inline: 0; max-width: 100%; text-align: start; }
+.record-file > .record-checklist-link { font-size: .875rem; font-weight: 450; overflow-wrap: anywhere; }
+.record-checklist-link svg { flex: none; }
+.record-file > small { grid-column: 1 / -1; overflow-wrap: anywhere; }
+/* The button stays beside the name or photo, however tall that is, and the menu opens under it. */
+.record-file > .attachment-actions { grid-column: 1 / -1; grid-row: 2; }
+.attachment-actions > summary {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  inline-size: 48px;
+  min-height: 48px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  list-style: none;
+}
+.attachment-actions > summary::-webkit-details-marker { display: none; }
+.attachment-actions[open] > summary { background: var(--surface); }
+.attachment-actions > .record-controls {
+  display: grid;
+  margin-block-start: 4px;
+  padding-inline: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.attachment-actions > .record-controls > button { justify-content: start; }
+.file-path { margin: 0; padding: 8px 10px; border-block-end: 1px solid var(--line); color: var(--muted); font-size: .8125rem; overflow-wrap: anywhere; user-select: text; }
+.file-copied { padding-inline: 10px; }
+.file-copied:empty { display: none; }
+.file-line { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; min-height: 48px; }
+.file-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: 48px; }
+.file-name svg { flex: none; }
+.file-name span { min-width: 0; overflow-wrap: anywhere; }
+.file-name.file-name-unavailable { color: var(--muted); }
+.file-external { padding: 1px 7px; border: 1px solid var(--field-border); border-radius: 6px; color: var(--muted); font-size: .8125rem; font-weight: 500; white-space: nowrap; }
+.photo-thumbnail { inline-size: 72px; block-size: 72px; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); cursor: pointer; }
+.photo-thumbnail img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+/* On a phone the row's own actions go under its files, so names and photos keep the full width. */
+.record-row:not(.desktop-frame *):has(.record-file) > .record-main { flex-basis: 100%; }
+/* Photos of one item share a row. The one with an open menu takes the full width. */
+.record-photos { display: grid; grid-template-columns: repeat(auto-fill, 128px); gap: 8px 12px; min-width: 0; max-width: 460px; }
+.record-photos > .record-file:has(.attachment-actions[open]) { grid-column: 1 / -1; }
+.compact-dialog.attachment-destination { overflow: hidden; }
+.attachment-destination[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  max-block-size: min(80dvh, calc(var(--workspace-height, 100dvh) - 32px));
+}
+.attachment-destination h2 { margin: 0; }
+.attachment-destination-body { padding: 4px; margin: -4px; overflow-y: auto; overflow-wrap: anywhere; }
+.attachment-destination-options { gap: 4px 8px; }
+.attachment-destination-options > button:first-child { padding-inline-start: 0; }
+.attachment-destination footer .record-controls { justify-content: flex-end; }
+.attachment-destination footer > p { margin-block-end: 8px; }
+
+/* Audio files play inside the row. */
+/* The open menu uses the whole row below the player, and its button stays where it was. */
+.record-file-audio .attachment-actions > summary { border-color: transparent; color: var(--muted); }
+/* On a narrow row the time goes under the slider, so the slider stays wide enough to drag. */
+.audio-player { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; }
+.audio-toggle {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  inline-size: 48px;
+  block-size: 48px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--link);
+}
+.audio-toggle[aria-busy] { cursor: progress; opacity: .7; }
+.audio-player input { align-self: end; inline-size: 100%; min-inline-size: 0; margin: 0; accent-color: var(--link); }
+.audio-time { min-block-size: 1.4em; color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; }
+.audio-problem { grid-column: 1 / -1; }
+.audio-problem p { margin: 0; }
+.desktop-frame .audio-player { grid-template-columns: auto minmax(0, 1fr) auto; }
+.desktop-frame .audio-player input { align-self: center; }
+.desktop-frame .audio-time { min-block-size: 0; }
+.desktop-frame .audio-toggle { grid-row: auto; inline-size: 36px; block-size: 36px; }
+.desktop-frame .record-file { grid-template-columns: minmax(0, 1fr) 36px; }
+.desktop-frame .attachment-actions > summary { inline-size: 36px; min-height: 36px; }
+.desktop-frame :is(.record-file > :first-child, .file-line, .file-name) { min-height: 36px; }
+.delete-file-name { margin-block-end: 8px; overflow-wrap: anywhere; }

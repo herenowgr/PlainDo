@@ -1,0 +1,16 @@
+/* SPDX-License-Identifier: MIT */
+.record-metadata .task-reminder { display: inline-flex; align-items: center; gap: 3px; color: var(--text); }
+.remind-me { display: grid; }
+.remind-me > .calendar-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: 12px; }
+.compact-dialog:has(> .reminder-prompt) .record-controls { justify-content: flex-end; }
+.remind-me > p { margin: 0; overflow-wrap: anywhere; }
+.remind-me .remove-reminder { margin-inline-end: auto; }
+/* Android: the date field is invisible over a choice that can say Today. A tap opens Android's own date picker. */
+.date-choice { position: relative; display: block; }
+.date-choice > .select-trigger { width: 100%; }
+.date-choice > input { position: absolute; inset: 0; opacity: 0; }
+.date-choice:focus-within > .select-trigger { outline: 2px solid var(--link); }
+/* The field right above says what it is, so the group name is only for screen readers. */
+.calendar-first-reminder legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.reminder-choice { margin-top: 12px; }
+.reminder-choice .select-trigger { width: 100%; }

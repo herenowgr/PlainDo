@@ -1,0 +1,28 @@
+/* DS-VOICE-01: recording from New Item. */
+.capture-button, .desktop-new-item { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+/* Only screen readers find this control. It is not in the keyboard order, where Shift+Enter does the same. */
+.voice-record-control {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.voice-dot {
+  display: inline-block;
+  inline-size: .6em;
+  block-size: .6em;
+  margin-inline-end: .6em;
+  border-radius: 50%;
+  background: var(--danger);
+}
+.voice-dot-off { background: var(--muted); }
+.voice-recorder { display: grid; justify-items: center; gap: 12px; }
+.voice-recorder .voice-time { font-size: 3rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.voice-levels { display: flex; align-items: center; justify-content: center; gap: 4px; block-size: 48px; }
+.voice-levels > span { inline-size: 4px; border-radius: 2px; background: var(--link); }
+.voice-recorder > .record-controls { justify-self: stretch; }
+.voice-recorder > .record-controls, .voice-permission-actions { justify-content: flex-end; margin-block-start: 12px; }

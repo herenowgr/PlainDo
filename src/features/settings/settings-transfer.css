@@ -1,0 +1,9 @@
+/* SPDX-License-Identifier: MIT */
+.desktop-frame .settings-transfer > div:first-child { flex: 1 1 0; }
+.desktop-frame .settings-transfer > .settings-transfer-actions { display: flex; flex: none; gap: 8px; }
+.settings-transfer button:disabled { opacity: .6; cursor: default; }
+.settings-transfer .error { color: var(--danger); }
+.settings-transfer-changes { max-height: 45vh; margin: 0 0 16px; padding: 0; overflow: auto; list-style: none; }
+.settings-transfer-changes li { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-block-start: 1px solid var(--line); }
+.settings-transfer-changes li > span { min-width: 0; overflow-wrap: anywhere; }
+.settings-transfer-changes li > span:last-child { color: var(--muted); text-align: end; }

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Record widget: an icon the size of an app icon. Microphone from Lucide, ISC. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="56dp" android:height="56dp" android:viewportWidth="56" android:viewportHeight="56">
+    <path android:pathData="M28,0a28,28 0,1 1,0 56a28,28 0,1 1,0 -56z" android:fillColor="@color/widget_record_surface" />
+    <group android:translateX="16" android:translateY="16">
+        <path android:pathData="M12,19v3" android:strokeColor="@color/widget_record_icon" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M19,10v2a7,7 0,0 1,-14 0v-2" android:strokeColor="@color/widget_record_icon" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M12,2a3,3 0,0 1,3 3v7a3,3 0,0 1,-6 0v-7a3,3 0,0 1,3 -3z" android:strokeColor="@color/widget_record_icon" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+</vector>

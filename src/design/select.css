@@ -1,0 +1,90 @@
+/* SPDX-License-Identifier: MIT */
+/* A long option name never widens its form: it is cut with an ellipsis, before the arrow. */
+select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+
+.select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 12px;
+  text-align: start;
+  border: 1px solid var(--field-edge);
+  border-radius: 12px;
+  background: var(--field);
+  color: var(--text);
+}
+.select-options span { min-width: 0; overflow-wrap: anywhere; }
+.select-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-trigger svg, .select-options svg { flex: none; }
+.select-trigger:disabled { cursor: default; }
+.select-trigger:disabled svg { visibility: hidden; }
+
+.select-dialog {
+  width: min(100%, 32rem);
+  max-width: 100%;
+  max-height: 85dvh;
+  margin: auto auto 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 20px 20px 0 0;
+  background: var(--surface);
+  color: var(--text);
+}
+.select-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.select-dialog-content {
+  display: flex;
+  flex-direction: column;
+  max-height: 84dvh;
+}
+.select-dialog h2 { margin: 0; padding: 16px; font-size: 1.125rem; }
+.select-search {
+  min-height: 48px;
+  margin: 0 16px 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--field-edge);
+  border-radius: 12px;
+  background: var(--field);
+  color: var(--text);
+}
+.select-options {
+  min-height: 0;
+  margin: 0;
+  padding: 0 16px;
+  list-style: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.select-options li + li { border-top: 1px solid var(--line); }
+.select-group {
+  padding: 8px 8px 2px;
+  color: var(--muted);
+  font-size: .875rem;
+  font-weight: 600;
+}
+.select-options button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px;
+  text-align: start;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+}
+.select-options button[aria-pressed="true"] { color: var(--link); }
+.select-options button:focus-visible { outline-offset: -2px; }
+.select-empty { margin: 0; padding: 12px 16px; color: var(--muted); }
+.select-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 16px max(8px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}

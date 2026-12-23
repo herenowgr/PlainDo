@@ -1,0 +1,50 @@
+/* SPDX-License-Identifier: MIT */
+.version-settings {
+  margin-block-start: 24px;
+  color: var(--muted);
+}
+.version-settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.version-settings-row > span { overflow-wrap: anywhere; min-width: 0; }
+.version-settings-button {
+  min-height: 48px;
+  max-width: 100%;
+  padding: 6px 12px;
+  border: 1px solid var(--field-border);
+  border-radius: 5px;
+  color: var(--text);
+  background: var(--surface);
+}
+.version-settings-button:disabled { opacity: .6; cursor: default; }
+.version-settings-status { margin: 0; overflow-wrap: anywhere; }
+.version-settings-status:not(:empty) { margin-block-start: 8px; }
+.version-settings-status[data-update-state="available"] { color: var(--text-update); }
+.version-settings-button svg { margin-inline-start: 4px; vertical-align: -2px; }
+.update-check-settings { margin-block-start: 12px; }
+.update-check-settings label { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 48px; cursor: pointer; }
+.update-check-settings span { min-width: 0; font-weight: 600; }
+.update-check-settings small { display: block; margin-block-start: 4px; max-width: 58ch; color: var(--muted); font-size: .875rem; font-weight: 400; }
+.update-check-settings input { flex: none; width: 20px; height: 20px; accent-color: var(--action); }
+.desktop-update-check { max-width: 760px; }
+.desktop-update-check input { width: 18px; height: 18px; }
+
+/* A new version: a small dot on the Settings button. */
+.new-version-dot { position: relative; }
+.new-version-dot::after {
+  content: '';
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-update);
+  box-shadow: 0 0 0 2px var(--background);
+}
+.header-settings.new-version-dot::after { inset-block-start: 13px; inset-inline-end: 12px; }
+@media (forced-colors: active) { .new-version-dot::after { background: Highlight; } }

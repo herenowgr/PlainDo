@@ -1,0 +1,52 @@
+# Build outputs and local dependencies
+node_modules/
+dist/
+.artifacts/
+coverage/
+*.apk
+*.aab
+*.apks
+*.msi
+*-setup.exe
+
+# Local configuration and signing material
+*.local
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+*.pem
+local.properties
+key.properties
+keystore.properties
+google-services.json
+client_secret*.json
+/.claude/settings.local.json
+
+# Local agent instructions and product documentation
+/AGENTS.md
+/CLAUDE.md
+/APP_SPEC.md
+/BACKLOG.md
+/BUG_FIX_BACKLOG.md
+/CHANGELOG.md
+/fastlane/metadata/android/*/changelogs/
+/MASTER_PROMPT.md
+/DESIGN_SYSTEM.png
+/docs/
+
+# Local brand kit, except assets used by the app and public README
+/brand/*
+!/brand/plaindo-favicon.svg
+!/brand/fonts/
+/brand/fonts/*
+!/brand/fonts/manrope-700.woff2
+!/brand/fonts/manrope-OFL.txt
+
+# OS metadata
+.DS_Store
+Thumbs.db

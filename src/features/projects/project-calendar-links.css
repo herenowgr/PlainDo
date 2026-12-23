@@ -1,0 +1,138 @@
+/* SPDX-License-Identifier: MIT */
+/* Project calendar links: shared Android and Windows panel and event chooser. Theme tokens only. */
+.project-calendar { display: grid; gap: 4px; min-width: 0; }
+.project-calendar:not(.desktop-frame *) { max-width: 680px; }
+.project-calendar-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.project-calendar-heading h2 { margin: 0; }
+.project-calendar-heading:not(.desktop-frame *) { justify-content: flex-start; }
+.desktop-frame .project-calendar-heading:not(:has(h2)) { justify-content: flex-end; }
+
+.project-calendar-open, .project-calendar-cancel, .project-calendar-review, .project-calendar-close {
+  min-height: 48px;
+  min-width: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.desktop-frame :is(.project-calendar-open, .project-calendar-cancel, .project-calendar-review, .project-calendar-submit) { min-height: 40px; }
+.project-calendar-open:not(.desktop-frame *) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+}
+.desktop-frame .project-calendar-open-icon { display: none; }
+
+.project-calendar-links { margin: 12px 0 0; padding: 0; list-style: none; }
+.project-calendar-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.project-calendar-link-text { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.project-calendar-link-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.project-calendar-link-title > strong { min-width: 0; }
+.project-calendar-link-text small { display: block; }
+.project-calendar-today { color: var(--link); font-weight: 600; }
+.project-calendar-source-status { color: var(--text-priority); font-weight: 600; }
+.project-calendar-unlink { color: var(--muted); font-size: .875rem; }
+.project-calendar-message { margin: 8px 0 0; color: var(--muted); }
+.project-calendar-message[role="alert"] { color: var(--danger); }
+
+.project-calendar-dialog {
+  width: min(570px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+/* Content scrolls; the footer with the selection count and Link stays in the visible dialog area. */
+.project-calendar-dialog[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.project-calendar-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.project-calendar-dialog-content { min-width: 0; min-height: 0; overflow: auto; padding: 24px 24px 0; }
+.project-calendar-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.project-calendar-dialog-heading h2 { margin: 0; font-size: 1.375rem; }
+.project-calendar-close { width: 48px; padding: 0; border-color: transparent; background: transparent; font-size: 1.375rem; line-height: 1; }
+
+.project-calendar-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13em), 1fr));
+  gap: 8px 12px;
+  margin: 20px 0 16px;
+}
+.project-calendar-filters > :first-child { grid-column: 1 / -1; }
+.project-calendar-filters label, .project-calendar-field { display: grid; gap: 5px; min-width: 0; }
+.project-calendar-filters input[type="search"] {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 6px 12px;
+  border: 1px solid var(--field-edge);
+  border-radius: 12px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+}
+.desktop-frame .project-calendar-filters input[type="search"] { min-height: 40px; }
+
+.project-calendar-empty { margin: 0; padding-block: 12px; color: var(--muted); }
+.project-calendar-empty[hidden] { display: none; }
+.project-calendar-error { margin: 12px 0 0; color: var(--danger); }
+.project-calendar-results { display: grid; padding-block-end: 12px; }
+.project-calendar-result {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-bottom-color: var(--line);
+  cursor: pointer;
+}
+/* --desktop-selection is defined by the Windows frame; Android relies on the link border and checkbox. */
+.project-calendar-result:has(:checked) { border-color: var(--link); border-radius: 6px; background: var(--desktop-selection, transparent); }
+.project-calendar-result:has(input:focus-visible) { outline: 2px solid var(--link); outline-offset: 2px; }
+.project-calendar-result input { width: 20px; height: 20px; margin: 0; accent-color: var(--link); }
+.project-calendar-result span { min-width: 0; overflow-wrap: anywhere; }
+.project-calendar-result :is(strong, small) { display: block; }
+
+.project-calendar-footer { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 12px 24px 24px; border-top: 1px solid var(--line); }
+.project-calendar-review { display: grid; margin-inline-end: auto; text-align: start; }
+.project-calendar-review small { display: block; }
+.project-calendar-actions { display: flex; gap: 12px; }
+.project-calendar-submit { min-width: 0; border-radius: 6px; overflow-wrap: anywhere; }
+.project-calendar-dialog button:disabled { opacity: .48; cursor: default; }
+.project-calendar-dialog :is(button, input:not([type="search"])):focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+
+@media (max-width: 600px) {
+  .project-calendar-dialog-content { padding: 16px 16px 0; }
+  .project-calendar-filters { grid-template-columns: minmax(0, 1fr); }
+  .project-calendar-footer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 8px 16px max(16px, env(safe-area-inset-bottom)); }
+  .project-calendar-review { justify-self: start; margin-inline-end: 0; }
+  .project-calendar-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .project-calendar-actions > button { width: 100%; }
+}
+
+/* Quiet additions at the foot of a project. Linked events take the full width once there are any. */
+.project-additions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; margin-block-start: 16px; }
+.project-additions > .project-calendar:has(> .project-calendar-heading h2) { flex: 1 1 100%; }
+.project-additions :is(.project-calendar-open, .project-add-waiting):not(:is(h2 ~ *)) {
+  display: inline-flex; align-items: center; gap: 6px; margin: 0; padding-inline: 8px; border: 0; background: transparent; color: var(--link); font-size: .9375rem;
+}
+.desktop-frame .project-additions .project-calendar-open:not(h2 ~ *) .project-calendar-open-icon { display: block; }
