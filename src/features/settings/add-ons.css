@@ -1,0 +1,19 @@
+/* SPDX-License-Identifier: MIT */
+/* Settings → Add-ons on Windows. Rows use the shared preference row. */
+
+.add-on-row strong { color: var(--muted); font-size: .875rem; font-weight: 550; }
+.add-on-row .desktop-secondary-button { justify-content: center; min-width: 138px; margin-inline-start: auto; text-align: center; text-decoration: none; }
+.add-on-row .add-on-more { display: inline-flex; align-items: center; gap: 8px; padding-inline: 0; text-decoration: none; }
+.add-on-details { padding-block-end: 16px; }
+
+.mailcraft-warning { display: flex; gap: 12px; padding: 12px 14px; border: 1px solid var(--field-border); border-radius: 8px; }
+.mailcraft-warning svg { flex: none; margin-block-start: 3px; color: var(--text); }
+.mailcraft-warning .telegram-quiet { margin-block-start: 4px; }
+.mailcraft-link { display: inline-flex; align-items: center; gap: 6px; min-height: 0; margin-inline-start: 4px; padding: 0; text-decoration: none; }
+.mailcraft-options { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-block-start: 8px; padding: 4px 8px 4px 12px; border: 1px solid var(--field-edge); border-radius: 8px; background: var(--field); }
+.mailcraft-options code { overflow-wrap: anywhere; }
+.mailcraft-options button { display: inline-flex; flex: none; align-items: center; gap: 6px; }
+.mailcraft-shortcut { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.mailcraft-keys { display: flex; flex: none; gap: 6px; }
+.mailcraft-keys kbd { padding: 4px 9px; border: 1px solid var(--field-border); border-radius: 6px; font: inherit; font-size: .875rem; }
+.mailcraft-shortcut-field { width: 230px; min-height: 36px; padding: 6px 8px; border: 1px solid var(--field-edge); border-radius: 6px; color: var(--text); background: var(--field); text-align: center; }

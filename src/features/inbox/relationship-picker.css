@@ -1,0 +1,15 @@
+/* SPDX-License-Identifier: MIT */
+.prerequisites-field > .text-button { padding-inline: 0; text-align: start; }
+.prerequisites-field > p { margin: 0; overflow-wrap: anywhere; }
+.compact-dialog .prerequisite-picker { gap: var(--picker-section-gap); justify-items: stretch; }
+.compact-dialog:has(.prerequisite-picker) > h2 { font-size: 1.125rem; }
+.prerequisite-categories { display: grid; gap: var(--picker-row-gap); }
+.prerequisite-categories .calendar-setting-row { border: 0; padding-inline: 0; }
+.prerequisite-categories button[aria-expanded=true] svg { transform: rotate(90deg); }
+.prerequisite-results { max-height: min(264px, 42dvh); overflow: auto; }
+.prerequisite-results section { display: grid; gap: var(--picker-row-gap); }
+.prerequisite-results section + section { margin-block-start: var(--picker-section-gap); }
+.prerequisite-picker .confirmation { min-height: 48px; margin: 0; overflow-wrap: anywhere; }
+.desktop-frame .prerequisite-picker :is(.confirmation, .calendar-setting-row) { min-height: 36px; }
+.prerequisite-picker footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.prerequisite-picker footer > .record-controls { margin-inline-start: auto; }

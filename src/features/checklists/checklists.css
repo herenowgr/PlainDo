@@ -1,0 +1,66 @@
+/* SPDX-License-Identifier: MIT */
+.checklist-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.checklist-title-row h1 { min-width: 0; overflow-wrap: anywhere; }
+.checklist-reset-menu[open] > summary { background: var(--surface); }
+.checklist-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.checklist-summary p { margin: 0; }
+.checklist-items { list-style: none; margin: 0; padding: 0; }
+.checklist-items li + li:not(.checklist-gap) { border-top: 1px solid var(--line); }
+.checklist-gap { height: 16px; border-top: 0; }
+.checklist-gap + li { border-top: 0 !important; }
+/* DS-CHECK-01: the whole row is the 48 dp target; the item keeps its place when checked. */
+.checklist-item { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 0; cursor: pointer; overflow-wrap: anywhere; }
+.checklist-item input { width: 1.375em; height: 1.375em; flex: none; margin: 0; accent-color: var(--action); }
+.review-step { padding: 0; gap: 0; cursor: default; }
+/* The 48 dp target reaches into the page margin, so the checkbox and text line up with rows that are not steps. */
+.review-step label { display: grid; place-items: center; flex: none; width: 48px; min-height: 48px; margin-inline: calc((1.375em - 48px) / 2); cursor: pointer; }
+.review-step .text-button { position: relative; margin-inline-start: 12px; padding-inline-start: 0; display: flex; flex: 1; min-width: 0; min-height: 48px; justify-content: space-between; gap: 8px; color: var(--text); text-align: left; }
+.review-step button svg { flex: none; }
+.review-group-title { margin: 0; padding-block: 4px; font-size: .875rem; color: var(--muted); }
+.weekly-review-entry { display: grid; gap: var(--picker-row-gap); padding-block-start: 10px; border-top: 1px solid var(--line); }
+.weekly-review-entry button { min-height: 48px; border: 1px solid var(--field-border); border-radius: 8px; }
+.checklist-notice { font-weight: 600; }
+.checklist-name-hint { color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
+.checklist-name-hint:empty { position: absolute; }
+.checklist-preview ul { margin: 4px 0 8px; padding-inline-start: 20px; }
+.checklist-preview pre { max-block-size: 12em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.template-copy h3 { margin: 0; font-size: 1.25rem; }
+.checklists-screen { display: grid; gap: 20px; }
+.checklists-screen > p { margin: 0; }
+.checklists-review { border-block: 1px solid var(--line); padding-block: 12px; }
+.checklists-review-entry { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.checklists-review-entry :is(h2, p) { margin: 0; }
+.checklists-review-entry h2 { font-size: 1rem; }
+.checklists-review > .checklist-group { margin-block-start: 8px; }
+.checklists-templates-action { justify-self: start; }
+.checklist-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
+.checklist-row > .list-link { flex: 1 1 8em; min-width: 0; }
+.checklist-row .row-menu { margin-inline-start: auto; }
+.checklist-empty { margin: 0; padding-block: 4px; }
+.checklist-dialog .checklist-dialog-form {
+  max-block-size: calc(min(80dvh, var(--workspace-height, 100dvh) - 32px) - 42px);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  justify-items: stretch;
+}
+.checklist-dialog .checklist-dialog-form h2 { margin: 0; }
+.checklist-form-fields { display: grid; gap: 8px; overflow-y: auto; padding: 4px; margin: -4px; }
+.checklist-form-fields textarea { resize: vertical; }
+.checklist-form-fields > label:not(:first-child) { margin-block-start: 4px; }
+.checklist-dialog-form footer > p { margin-block-end: 8px; }
+.checklist-dialog-form .record-controls, .checklist-dialog-actions { justify-content: flex-end; }
+.checklist-dialog-actions { margin-block-start: 12px; }
+.checklist-link-groups { display: grid; gap: 16px; }
+.checklist-link-groups h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.checklist-link-groups h3 svg { flex: none; color: var(--list-icon); }
+.checklist-link-dialog .records { border-block: 1px solid var(--line); border-radius: 0; padding-inline: 0; }
+.checklist-choice-dialog .records { border-block: 1px solid var(--line); border-radius: 0; padding-inline: 0; }
+.checklist-blank-option { border-bottom: 1px solid var(--line); }
+.checklist-template-options { margin-block-start: 16px; }
+.checklist-template-options h3 { margin: 0 0 4px; font-size: 1rem; }

@@ -1,0 +1,376 @@
+name: Windows and Android Release
+# Whoever approves the signing compares this commit with the reviewed one.
+run-name: Release build of ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    outputs:
+      sums_sha256: ${{ steps.sums.outputs.digest }}
+      artifact_name: ${{ steps.sums.outputs.artifact_name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ANDROID_NDK_VERSION: '28.2.13676358'
+      ANDROID_BUILD_TOOLS_VERSION: '37.0.0'
+      RUSTUP_TOOLCHAIN: '1.100.1'
+    steps:
+      - name: Confirm the default branch
+        shell: bash
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android and Rust
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev patchelf
+          sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+          test -x "$sdkmanager"
+          "$sdkmanager" --licenses <<< "$(printf 'y\n%.0s' {1..100})"
+          "$sdkmanager" "platforms;android-37.0" "build-tools;$ANDROID_BUILD_TOOLS_VERSION" "ndk;$ANDROID_NDK_VERSION"
+          ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          printf 'NDK_HOME=%s\nANDROID_NDK_HOME=%s\n' "$ndk" "$ndk" >> "$GITHUB_ENV"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustup target add aarch64-linux-android x86_64-linux-android
+
+      - name: Test and build the Android release
+        shell: bash
+        run: |
+          echo '497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  src-tauri/gen/android/gradle/wrapper/gradle-wrapper.jar' | sha256sum --check
+          npm ci
+          npm test
+          cargo test --locked --manifest-path src-tauri/Cargo.toml -p plaindo-journal
+          npm run tauri -- android build --ci --apk --target aarch64 x86_64 --split-per-abi
+          git diff --exit-code -- package-lock.json src-tauri/Cargo.lock
+
+      - name: Verify the release APKs
+        shell: bash
+        run: |
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS_VERSION"
+          build="src-tauri/gen/android/app/build/outputs/apk"
+          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          version_code="$(node --input-type=commonjs <<'NODE'
+          const { version, bundle } = require('./src-tauri/tauri.conf.json');
+          const [major, minor, patch] = version.split(/[+-]/, 1)[0].split('.').map(Number);
+          const defaultVersionCode = major * 1_000_000 + minor * 1_000 + patch;
+          console.log(bundle?.android?.versionCode ?? defaultVersionCode);
+          NODE
+          )"
+          for pair in arm64:arm64-v8a x86_64:x86_64; do
+            variant="${pair%:*}"
+            abi="${pair#*:}"
+            apk="$build/$variant/release/app-$variant-release-unsigned.apk"
+            badging="$("$tools/aapt" dump badging "$apk")"
+            package_line="${badging%%$'\n'*}"
+            [[ "$package_line" == "package: name='com.gtdtxt.app' "* ]]
+            [[ "$package_line" == *"versionCode='$version_code'"* ]]
+            [[ "$package_line" == *"versionName='$version'"* ]]
+            grep -Eq "^native-code: '$abi'[[:space:]]*$" <<< "$badging"
+            if grep -q '^application-debuggable' <<< "$badging"; then
+              echo 'Refusing to distribute a debuggable APK.' >&2
+              exit 1
+            fi
+            manifest="$("$tools/aapt" dump xmltree "$apk" AndroidManifest.xml)"
+            grep -Eq 'android:usesCleartextTraffic\(0x[0-9a-f]+\)=\(type 0x12\)0x0[[:space:]]*$' <<< "$manifest"
+            "$tools/zipalign" -c -P 16 4 "$apk"
+          done
+
+
+      - name: Package unsigned APKs
+        id: sums
+        shell: bash
+        run: |
+          output="$RUNNER_TEMP/unsigned-android"
+          mkdir "$output"
+          for variant in arm64 x86_64; do
+            cp "src-tauri/gen/android/app/build/outputs/apk/$variant/release/app-$variant-release-unsigned.apk" "$output/PlainDo-$variant.apk"
+          done
+          python3 scripts/pack-android-notices.py "$output/PlainDo-Android-notices.zip"
+          cd "$output"
+          sha256sum PlainDo-arm64.apk PlainDo-x86_64.apk PlainDo-Android-notices.zip > SHA256SUMS.txt
+          digest="$(sha256sum SHA256SUMS.txt)"
+          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=unsigned-android-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sums.outputs.artifact_name }}
+          path: ${{ runner.temp }}/unsigned-android/
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    outputs:
+      sums_sha256: ${{ steps.sums.outputs.digest }}
+      artifact_name: ${{ steps.sums.outputs.artifact_name }}
+    env:
+      RUSTUP_TOOLCHAIN: '1.100.1'
+    steps:
+      - name: Confirm the default branch
+        shell: bash
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+
+      - name: Test and build the Windows release
+        id: sums
+        shell: bash
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          npm ci
+          npm test
+          cargo test --locked --manifest-path src-tauri/Cargo.toml -p plaindo-journal
+
+          # Use Tauri's pinned NSIS distribution so the notices match the installer.
+          unset NSIS_PATH
+          IFS=: read -ra directories <<< "$PATH"
+          for directory in "${directories[@]}"; do
+            if [[ -f "$directory/makensis.exe" ]]; then
+              PATH="${PATH//"$directory:"/}"
+              PATH="${PATH%":$directory"}"
+            fi
+          done
+          temp="$(cygpath -u "$RUNNER_TEMP")"
+          output="$temp/unsigned-windows"
+          mkdir "$output"
+          printf '%s\n' '{"bundle":{"createUpdaterArtifacts":false,"windows":{"webviewInstallMode":{"type":"downloadBootstrapper","silent":true}}}}' > "$temp/tauri-online.json"
+          config="$(cygpath -w "$temp/tauri-online.json")"
+          export CARGO_ENCODED_RUSTFLAGS="$(printf -- '--remap-path-prefix=%s\\.cargo\\registry\\src=cargo\x1f--remap-path-prefix=%s=build' "$USERPROFILE" "$(cygpath -w "$PWD")")"
+          target=x86_64-pc-windows-msvc
+          release="src-tauri/target/$target/release"
+          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          npm run tauri -- build --ci --target "$target" --no-bundle --config "$config" --no-binary-patching
+          cp "$release/gtd-txt-app.exe" "$output/PlainDo_$version"_x64-portable.exe
+          npm run tauri -- bundle --target "$target" --bundles nsis --config "$config"
+          cp "$release/bundle/nsis/PlainDo_$version"_x64-setup.exe "$output/"
+          cargo fetch --locked --target "$target" --manifest-path src-tauri/Cargo.toml
+          python scripts/pack-windows-notices.py "$output/PlainDo-Windows-online-notices.zip" --tauri-cache "$LOCALAPPDATA/tauri"
+          git diff --exit-code -- package-lock.json src-tauri/Cargo.lock
+
+          cd "$output"
+          # Git Bash marks each name with "*". The signing job on Linux compares this file as text.
+          sha256sum "PlainDo_$version"_x64-setup.exe "PlainDo_$version"_x64-portable.exe PlainDo-Windows-online-notices.zip | sed 's/ \*/  /' > SHA256SUMS.txt
+          digest="$(sha256sum SHA256SUMS.txt)"
+          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=unsigned-windows-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sums.outputs.artifact_name }}
+          path: ${{ runner.temp }}/unsigned-windows/
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    needs: [android, windows]
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ANDROID_BUILD_TOOLS_VERSION: '37.0.0'
+      # apksigner verify --print-certs on both signed 0.1.29-alpha.1 APKs.
+      ANDROID_CERT_SHA256: '032b5d15ba3dcf7a6a4e674da3fca9f9aeaf6ed2c57d846d65a508ac081aa35d'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.android.outputs.artifact_name }}
+          path: ${{ runner.temp }}/unsigned/unsigned-android
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.windows.outputs.artifact_name }}
+          path: ${{ runner.temp }}/unsigned/unsigned-windows
+
+      - name: Verify the unsigned files
+        shell: bash
+        env:
+          ANDROID_SUMS: ${{ needs.android.outputs.sums_sha256 }}
+          WINDOWS_SUMS: ${{ needs.windows.outputs.sums_sha256 }}
+        run: |
+          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          cd "$RUNNER_TEMP/unsigned/unsigned-android"
+          printf '%s  SHA256SUMS.txt\n' "$ANDROID_SUMS" | sha256sum --check
+          sha256sum PlainDo-arm64.apk PlainDo-x86_64.apk PlainDo-Android-notices.zip | cmp SHA256SUMS.txt -
+          cd ../unsigned-windows
+          printf '%s  SHA256SUMS.txt\n' "$WINDOWS_SUMS" | sha256sum --check
+          sha256sum "PlainDo_$version"_x64-setup.exe "PlainDo_$version"_x64-portable.exe PlainDo-Windows-online-notices.zip | cmp SHA256SUMS.txt -
+          output="$RUNNER_TEMP/plaindo-release"
+          mkdir "$output"
+          cp "PlainDo_$version"_x64-setup.exe "PlainDo_$version"_x64-portable.exe PlainDo-Windows-online-notices.zip "$output/"
+          cp ../unsigned-android/PlainDo-Android-notices.zip "$output/"
+          printf 'RELEASE_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+
+      - name: Prepare signing tools
+        shell: bash
+        run: |
+          sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+          test -x "$sdkmanager"
+          "$sdkmanager" --licenses <<< "$(printf 'y\n%.0s' {1..100})"
+          "$sdkmanager" "build-tools;$ANDROID_BUILD_TOOLS_VERSION"
+
+          # Use the reviewed lockfile to get Tauri's version-aware signer without npm install scripts.
+          cli="$RUNNER_TEMP/signer/node_modules/@tauri-apps"
+          for package in cli cli-linux-x64-gnu; do
+            url="$(node -p "require('./package-lock.json').packages['node_modules/@tauri-apps/$package'].resolved")"
+            curl --fail --silent --show-error --location "$url" --output "$RUNNER_TEMP/signer.tgz"
+            node - "$package" "$RUNNER_TEMP/signer.tgz" <<'NODE'
+          const { createHash } = require('node:crypto');
+          const { readFileSync } = require('node:fs');
+          const [, , name, archive] = process.argv;
+          const { integrity } = require('./package-lock.json').packages["node_modules/@tauri-apps/" + name];
+          const digest = 'sha512-' + createHash('sha512').update(readFileSync(archive)).digest('base64');
+          if (digest !== integrity) throw new Error("Signer package failed integrity check: " + name);
+          NODE
+            mkdir -p "$cli/$package"
+            tar -xzf "$RUNNER_TEMP/signer.tgz" --strip-components=1 -C "$cli/$package"
+          done
+
+      - name: Sign both APKs
+        shell: bash
+        env:
+          ANDROID_RELEASE_KEYSTORE: ${{ secrets.ANDROID_RELEASE_KEYSTORE }}
+          ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          : "${ANDROID_RELEASE_KEYSTORE:?Missing ANDROID_RELEASE_KEYSTORE}"
+          : "${ANDROID_RELEASE_STORE_PASSWORD:?Missing ANDROID_RELEASE_STORE_PASSWORD}"
+          : "${ANDROID_RELEASE_KEY_ALIAS:?Missing ANDROID_RELEASE_KEY_ALIAS}"
+          : "${ANDROID_RELEASE_KEY_PASSWORD:?Missing ANDROID_RELEASE_KEY_PASSWORD}"
+          umask 077
+          key="$(mktemp "$RUNNER_TEMP/plaindo-signing.XXXXXX")"
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$ANDROID_RELEASE_KEYSTORE" | base64 --decode > "$key"
+          unset ANDROID_RELEASE_KEYSTORE
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS_VERSION"
+          for variant in arm64 x86_64; do
+            if ! "$tools/apksigner" sign --v4-signing-enabled false --ks "$key" --ks-key-alias "$ANDROID_RELEASE_KEY_ALIAS" \
+              --ks-pass env:ANDROID_RELEASE_STORE_PASSWORD --key-pass env:ANDROID_RELEASE_KEY_PASSWORD \
+              --out "$RUNNER_TEMP/plaindo-release/PlainDo-$variant.apk" \
+              "$RUNNER_TEMP/unsigned/unsigned-android/PlainDo-$variant.apk" >/dev/null 2>&1; then
+              echo "Android signing failed for $variant. Check the release keystore, alias and passwords." >&2
+              exit 1
+            fi
+          done
+
+      - name: Sign the Windows updater
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          : "${TAURI_SIGNING_PRIVATE_KEY:?Missing TAURI_SIGNING_PRIVATE_KEY}"
+          : "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:?Missing TAURI_SIGNING_PRIVATE_KEY_PASSWORD}"
+          cli="$RUNNER_TEMP/signer/node_modules/@tauri-apps/cli/tauri.js"
+          installer="$RUNNER_TEMP/plaindo-release/PlainDo_$RELEASE_VERSION"_x64-setup.exe
+          if ! node "$cli" signer sign --app-version "$RELEASE_VERSION" "$installer" >/dev/null 2>&1; then
+            echo 'Windows updater signing failed. Check the release key and password.' >&2
+            exit 1
+          fi
+
+      - name: Verify signatures and write release metadata
+        shell: bash
+        run: |
+          output="$RUNNER_TEMP/plaindo-release"
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS_VERSION"
+          for variant in arm64 x86_64; do
+            apk="$output/PlainDo-$variant.apk"
+            verification="$("$tools/apksigner" verify --verbose --print-certs "$apk")"
+            digest="$(sed -n 's/^.*: certificate SHA-256 digest: //p' <<< "$verification")"
+            if [[ "$digest" != "$ANDROID_CERT_SHA256" ]]; then
+              echo "Unexpected Android signing certificate for $variant." >&2
+              exit 1
+            fi
+            "$tools/zipalign" -c -P 16 4 "$apk"
+            echo "Verified $variant APK signature and alignment."
+          done
+
+          installer="$output/PlainDo_$RELEASE_VERSION"_x64-setup.exe
+          node --input-type=commonjs - "$installer" "$RELEASE_VERSION" <<'NODE'
+          const assert = require('node:assert/strict');
+          const { createHash, createPublicKey, verify } = require('node:crypto');
+          const { readFileSync } = require('node:fs');
+          const [, , installer, version] = process.argv;
+          const decode = (text) => Buffer.from(text, 'base64');
+          const pubkey = require('./src-tauri/tauri.conf.json').plugins.updater.pubkey;
+          const pub = decode(decode(pubkey).toString('utf8').split('\n')[1]);
+          const [, sigLine, trusted, globalSig] = decode(readFileSync(installer + '.sig', 'utf8')).toString('utf8').split('\n');
+          const sig = decode(sigLine);
+          assert.equal(pub.length, 42);
+          assert.equal(pub.subarray(0, 2).toString(), 'Ed');
+          assert.equal(sig.length, 74);
+          assert.equal(sig.subarray(0, 2).toString(), 'ED');
+          assert(sig.subarray(2, 10).equals(pub.subarray(2, 10)), 'Unexpected updater key ID');
+          const key = createPublicKey({
+            key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), pub.subarray(10)]),
+            format: 'der',
+            type: 'spki'
+          });
+          const payload = createHash('blake2b512').update(readFileSync(installer)).digest();
+          const prefix = 'trusted comment: ';
+          assert(trusted.startsWith(prefix), 'Missing updater trusted comment');
+          const comment = trusted.slice(prefix.length);
+          assert(verify(null, payload, key, sig.subarray(10)), 'Invalid installer signature');
+          assert(verify(null, Buffer.concat([sig.subarray(10), Buffer.from(comment)]), key, decode(globalSig)),
+            'Invalid updater trusted comment signature');
+          assert.deepEqual(comment.split('\t').filter((field) => field.startsWith('version:')), ['version:' + version]);
+          console.log('Verified updater signature for ' + version);
+          NODE
+          node scripts/write-update-manifest.mjs "$installer"
+          cd "$output"
+          printf '%s\n' "$GITHUB_SHA" > SOURCE-SHA.txt
+          sha256sum *.apk *.exe *.sig *.zip latest.json SOURCE-SHA.txt > SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: PlainDo-release-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/plaindo-release/
+          if-no-files-found: error
+          retention-days: 7
+

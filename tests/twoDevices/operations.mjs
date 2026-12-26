@@ -1,0 +1,11 @@
+import { day } from './harness.mjs';
+import { captureInInbox, moveInboxAction } from '../../src/application/inboxFlow.ts';
+import { closeRecordChange } from '../../src/application/recordLifecycle.ts';
+import { activateTicklers } from '../../src/application/ticklers.ts';
+import { readRecords } from '../../src/core/models/collection.ts';
+const find = (c, text, file) => readRecords(c).find((r) => r.raw.includes(text) && (!file || r.file === file));
+export const capture = (t) => (c) => captureInInbox(c, t, day);
+export const move = (t) => (c) => { const r = find(c, t, 'inbox.txt'); return moveInboxAction(c, r, { description: r.record.description, threshold: '', removeIncompatible: false }); };
+export const complete = (t, archive = true) => (c) => closeRecordChange(c, find(c, t), { outcome: 'completed', date: day, archiveCompleted: archive }).collection;
+export const replace = (file, from, to) => (c) => ({ ...c, [file]: c[file].replace(from, to) });
+export const tick = (c) => activateTicklers(c, day).collection;

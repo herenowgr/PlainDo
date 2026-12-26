@@ -1,0 +1,9 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Base application theme. -->
+    <style name="Theme.gtd_txt_app" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">#18181B</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="s">#18181B</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="o">false</item>
+    </style>
+</resources>

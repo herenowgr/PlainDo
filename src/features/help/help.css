@@ -1,0 +1,69 @@
+/* SPDX-License-Identifier: MIT */
+.help-content {
+  display: grid;
+  gap: 20px;
+  max-width: 46rem;
+  min-width: 0;
+}
+.help-content h2 { font-size: 1.1875rem; font-weight: 650; line-height: 1.3; margin: 0 0 8px; }
+.help-topic { min-width: 0; border-top: 1px solid var(--line); }
+.help-topic:last-child { border-bottom: 1px solid var(--line); }
+.help-topic > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 42px;
+  padding: 8px 0;
+  line-height: 1.35;
+  list-style: none;
+  cursor: pointer;
+}
+.help-topic > summary::-webkit-details-marker { display: none; }
+.help-topic > summary::after {
+  content: "";
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 4px;
+  border-bottom: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  opacity: .75;
+  transform: rotate(45deg);
+}
+.help-topic[open] > summary::after { transform: rotate(225deg); }
+.help-topic > summary:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+.help-topic-body { padding: 0 20px 12px 0; overflow-wrap: anywhere; }
+.help-topic-body p { margin: 0; line-height: 1.5; }
+.help-topic-body p + p { margin-block-start: 6px; }
+.help-topic-body strong { color: var(--text); font-weight: 650; }
+.help-guide-link {
+  display: inline-flex;
+  align-items: center;
+  gap: .3em;
+  justify-self: start;
+  padding-block: 4px;
+  color: var(--link);
+  text-underline-offset: .2em;
+}
+.help-capture { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.help-capture kbd { font: inherit; font-weight: 650; }
+.help-capture + .error { margin-block: 4px 0; }
+.desktop-help .help-content > section + section { margin-block-start: 30px; }
+.desktop-help .help-topic > summary { color: var(--muted); }
+.desktop-help .help-topic > summary:hover { background: var(--desktop-hover); }
+.help-screen .help-content { gap: 16px; }
+.help-screen .help-content h2 { margin-block-end: 4px; font-size: 1rem; line-height: 1.35; }
+.help-screen .help-basics-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.help-screen .help-topic:first-of-type, .help-screen .help-topic:last-child { border: 0; }
+.help-screen .help-topic + .help-topic { border-top: 1px solid var(--line); }
+.help-screen .help-topic > summary { min-height: 48px; font-size: .9375rem; font-weight: 500; }
+.help-screen .help-topic-body { padding-inline-end: 12px; color: var(--muted); font-size: .9375rem; }
+.help-screen .help-guide-link { min-height: 48px; padding: 0; font-size: .9375rem; text-decoration: none; }

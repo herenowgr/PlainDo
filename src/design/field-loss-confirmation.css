@@ -1,0 +1,15 @@
+label.transfer-loss-confirmation {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  width: fit-content;
+  min-height: 48px;
+  margin: 0;
+  padding-block: 4px;
+  color: var(--text);
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+
+.transfer-loss-confirmation > input { flex: 0 0 auto; }
+.desktop-frame .transfer-loss-confirmation { min-height: 36px; }

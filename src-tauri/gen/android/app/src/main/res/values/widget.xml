@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Text shadows in the surface color of each theme. They only show when the background is see-through. -->
+    <color name="widget_shadow">@color/widget_shadow_light</color>
+    <color name="widget_shadow_light">#FFFFFF</color>
+    <color name="widget_shadow_dark">#1D1D21</color>
+    <color name="widget_shadow_black">#121216</color>
+    <color name="widget_preview_surface">#FFFFFF</color>
+    <color name="widget_preview_text">#20232B</color>
+    <color name="widget_preview_muted">#555D6D</color>
+    <color name="widget_record_surface">#FFFFFF</color>
+    <color name="widget_record_icon">#245CAA</color>
+    <color name="widget_record_icon_off">#555D6D</color>
+    <!-- Voice recording needs Android 10. -->
+    <bool name="widget_record_supported">false</bool>
+    <string name="widget_record">Record</string>
+    <string name="widget_record_description">Record a voice note into Inbox.</string>
+    <string name="widget_record_off">Record is off</string>
+    <string name="widget_write">Write</string>
+    <string name="widget_write_description">Add an item to Inbox.</string>
+    <string name="widget_overview">Overview</string>
+    <string name="widget_overview_description">See what is in your lists. Make it taller to see more.</string>
+    <string name="widget_settings">Widget</string>
+    <string name="widget_opacity">Background opacity</string>
+    <string name="widget_done">Done</string>
+    <style name="Theme.gtd_txt_app.Widget" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowShowWallpaper">true</item>
+    </style>
+</resources>

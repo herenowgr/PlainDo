@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">PlainDo</string>
+    <string name="widget_email_client">Email · %1$s</string>
+    <string name="main_activity_title">PlainDo</string>
+    <string name="share_inbox_title">PlainDo Inbox</string>
+    <string name="app_lock_verify">Verify for PlainDo</string>
+    <string name="app_lock_reminder_title">PlainDo reminder</string>
+    <string name="app_lock_reminder_body">Open PlainDo to view</string>
+</resources>

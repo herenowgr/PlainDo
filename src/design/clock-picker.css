@@ -1,0 +1,64 @@
+/* SPDX-License-Identifier: MIT */
+.time-input-field { display: grid; align-content: start; gap: 5px; min-inline-size: 0; }
+.time-input-with-clock { display: flex; position: relative; min-inline-size: 0; }
+.time-input-with-clock > input { inline-size: 100%; padding-inline-end: 2rem; }
+.time-input-with-clock .clock-trigger {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: grid;
+  place-items: center;
+  inline-size: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--link);
+}
+.compact-dialog:has(.clock-picker) { inline-size: min(324px, calc(100vw - 24px)); }
+.clock-digits {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 2rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.clock-digits button {
+  min-inline-size: 54px;
+  min-block-size: 48px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--text);
+}
+.clock-digits button[aria-pressed="true"], .clock-face button[aria-pressed="true"] { background: var(--action); color: var(--on-action); }
+.clock-period { display: flex; gap: 3px; margin-inline-start: auto; font-size: .75rem; }
+.clock-period button { min-inline-size: 36px; min-block-size: 36px; padding: 0 4px; }
+.clock-face {
+  position: relative;
+  inline-size: min(100%, 252px, calc(100dvh - 220px));
+  min-inline-size: min(100%, 232px);
+  aspect-ratio: 1;
+  margin: 12px auto;
+  border-radius: 50%;
+  background: var(--field);
+}
+.clock-face button {
+  position: absolute;
+  z-index: 1;
+  translate: -50% -50%;
+  inline-size: 32px;
+  block-size: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+}
+.clock-hand, .clock-centre { position: absolute; background: var(--action); pointer-events: none; }
+.clock-hand { inset-inline-start: 50%; inset-block-end: 50%; inline-size: 2px; transform-origin: bottom center; }
+.clock-hand::after { content: ''; position: absolute; inset: -4px auto auto -3px; inline-size: 8px; block-size: 8px; border-radius: 50%; background: inherit; }
+.clock-centre { inset: 50% auto auto 50%; translate: -50% -50%; inline-size: 7px; block-size: 7px; border-radius: 50%; }
+.clock-picker > .record-controls { justify-content: flex-end; }
+.clock-picker > p.quiet-text { margin-top: 8px; }

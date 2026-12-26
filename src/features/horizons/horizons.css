@@ -1,0 +1,85 @@
+.horizons-view { min-width: 0; }
+.horizons-tools, .horizons-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-block: 0 16px; }
+.horizons-view[data-desktop] .horizons-filters { row-gap: 16px; }
+.horizons-view .horizons-choice {
+  min-height: 48px;
+  padding-inline: 12px;
+  border: 1px solid var(--field-border);
+  border-radius: 6px;
+}
+.horizons-view .horizons-choice[aria-pressed="true"] { border-color: var(--action); background: var(--action); color: var(--on-action); }
+.horizons-view[data-desktop] :is(.horizons-choice, .horizons-action-filter, .horizons-open-detail, .horizons-tree-focus, .horizons-tree-toggle) { min-height: 36px; }
+.horizons-filters label { min-width: 0; max-width: 100%; }
+.horizons-filters label:not(.horizons-action-filter) { display: grid; gap: 6px; font-size: .875rem; }
+.horizons-filters :is(select, .select-trigger) { max-width: min(100%, 20rem); }
+.horizons-action-filter { display: inline-flex; min-height: 48px; align-items: center; gap: 8px; font-size: .875rem; }
+.horizons-parent, .horizons-area { margin-block: 12px 20px; }
+.horizons-area summary { cursor: pointer; min-height: 36px; align-content: center; }
+.horizons-area .section-action { flex: 0 0 auto; }
+.horizons-review { color: var(--text-priority); margin-block: 6px; }
+.horizons-record { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.horizons-open-detail { min-height: 48px; min-width: 48px; }
+.horizons-view[data-desktop] .horizons-open-detail { min-width: 36px; }
+.horizons-view [data-horizons-focus-heading] { margin-block: 8px 4px; }
+.horizons-tree { list-style: none; margin: 0; padding: 0; }
+.horizons-tree li { position: relative; }
+.horizons-tree .horizons-tree {
+  margin-inline-start: 8px;
+  padding-inline-start: 16px;
+  border-inline-start: 1px solid var(--line);
+}
+.horizons-tree .horizons-tree > li::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -16px;
+  inset-block-start: 18px;
+  width: 12px;
+  border-block-start: 1px solid var(--line);
+}
+.horizons-tree-row { display: flex; align-items: center; }
+.horizons-tree-toggle { flex: 0 0 48px; }
+.horizons-view[data-desktop] .horizons-tree-toggle { flex-basis: 36px; }
+.horizons-tree-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.horizons-tree-focus, .horizons-tree-leaf {
+  min-height: 48px;
+  align-content: center;
+  padding-inline: 5px;
+  overflow-wrap: anywhere;
+}
+.horizons-tree .horizon-level { margin-inline-start: 4px; }
+.horizons-tree [aria-current="true"] { background: var(--field); border-radius: 5px; }
+.horizons-tree-focus, .horizons-tree-focus > bdi { color: var(--text); }
+.horizons-tree-focus { text-align: start; }
+.horizons-view[data-desktop] .horizons-tree-leaf { min-height: 36px; }
+.horizons-map { position: relative; width: min(100%, 752px); padding: 14px 12px 22px; }
+.horizons-map canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.horizons-diagram-children {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 20px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.horizons-diagram-children > li { display: grid; justify-items: center; min-width: min(154px, 100%); max-width: 100%; }
+.horizons-diagram-children .horizons-diagram-children { padding: 22px 10px 0; }
+.horizons-card {
+  display: flex;
+  align-items: stretch;
+  width: min(154px, 100%);
+  min-height: 55px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.horizons-card[data-wide] { width: min(248px, 100%); }
+.horizons-card[data-current] { border-color: var(--link); background: var(--field); }
+.horizons-card-title, .horizons-card-expand { border: 0; background: transparent; color: var(--text); font: inherit; }
+.horizons-card-title { flex: 1; min-width: 0; text-align: start; padding: 7px 8px; font-size: .8125rem; overflow-wrap: anywhere; }
+.horizons-card-title > bdi { display: block; margin-top: 3px; }
+.horizons-card-title .horizon-level { font-size: .75rem; }
+.horizons-card-expand { display: grid; place-content: center; flex: 0 0 36px; padding: 0; color: var(--link); }
+.horizons-card :is(button):hover { background: var(--panel); }
