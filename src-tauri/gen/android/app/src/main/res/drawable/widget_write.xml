@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Write widget: an icon the size of an app icon. Pen from Lucide, ISC. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="56dp" android:height="56dp" android:viewportWidth="56" android:viewportHeight="56">
+    <path android:pathData="M28,0a28,28 0,1 1,0 56a28,28 0,1 1,0 -56z" android:fillColor="#245CAA" />
+    <group android:translateX="16" android:translateY="16">
+        <path android:pathData="M12,3H5a2,2 0,0 0,-2 2v14a2,2 0,0 0,2 2h14a2,2 0,0 0,2 -2v-7" android:strokeColor="#FFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M18.38,2.62a1,1 0,0 1,3 3l-9.01,9.01a2,2 0,0 1,-0.85 0.51l-2.87,0.84a0.5,0.5 0,0 1,-0.62 -0.62l0.84,-2.87a2,2 0,0 1,0.51 -0.85z" android:strokeColor="#FFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+</vector>

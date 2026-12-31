@@ -1,0 +1,41 @@
+{
+  "categories": {
+    "correctness": "off"
+  },
+  "rules": {
+    "max-lines": ["warn", { "max": 800, "skipBlankLines": false, "skipComments": false }]
+  },
+  "overrides": [
+    {
+      "files": ["src/features/**", "src/design/**"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "patterns": [{
+            "regex": "^(?:(?:\\.\\./)+(?:src/)?|/?src/)(?:repository|sync)(?:/|$)",
+            "allowTypeImports": true
+          }]
+        }]
+      }
+    },
+    {
+      // This list only gets shorter as existing violations are removed.
+      "files": [
+        "src/features/calendar/CalendarContext.tsx",
+        "src/features/calendar/CalendarHome.tsx",
+        "src/features/calendar/CalendarSyncPanel.tsx",
+        "src/features/calendar/CalendarTransferContext.tsx",
+        "src/features/calendar/EventEditor.tsx",
+        "src/features/desktop/relocateFile.ts",
+        "src/features/inbox/useCollectionShell.ts",
+        "src/features/publish/OverviewWidget.tsx",
+        "src/features/telegram/telegramStore.ts",
+        "src/features/webdav/ConflictDialog.tsx",
+        "src/features/webdav/ConnectionForm.tsx",
+        "src/features/webdav/SyncPanel.tsx"
+      ],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    }
+  ]
+}

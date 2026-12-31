@@ -1,0 +1,11 @@
+{
+  "app": "PlainDo",
+  "type": "settings",
+  "format": 1,
+  "settings": {
+    "theme": "light",
+    "timeFormat": "12",
+    "weekStart": "sunday",
+    "afterCompletion": "archive"
+  }
+}

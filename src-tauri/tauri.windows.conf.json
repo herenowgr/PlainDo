@@ -1,0 +1,35 @@
+{
+  "identifier": "eu.plaindo.desktop",
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["plaindo-reminder"] }
+    }
+  },
+  "bundle": {
+    "targets": ["nsis"],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "offlineInstaller"
+      },
+      "nsis": {
+        "installMode": "both",
+        "sidebarImage": "icons/nsis-welcome.bmp"
+      }
+    }
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "PlainDo",
+        "width": 1180,
+        "height": 800,
+        "minWidth": 520,
+        "minHeight": 420,
+        "resizable": true,
+        "fullscreen": false
+      }
+    ]
+  }
+}

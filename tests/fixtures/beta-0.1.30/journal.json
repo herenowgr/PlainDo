@@ -1,0 +1,163 @@
+{
+  "format": 1,
+  "revision": 7,
+  "token": "00000000-0000-4000-8000-000000000009",
+  "pending": [
+    {
+      "revision": 1,
+      "kind": "edit",
+      "files": [
+        {
+          "file": "todo.txt",
+          "before": "Draw a map id:map\nFile the receipt id:receipt\nBook a room id:room\n",
+          "after": "Draw a local map id:map\nFile the receipt id:receipt\nBook a room id:room\n"
+        }
+      ]
+    },
+    {
+      "revision": 4,
+      "kind": "edit",
+      "files": [
+        {
+          "file": "todo.txt",
+          "before": "Draw a local map id:map\nFile the receipt id:receipt\nBook a room id:room\n",
+          "after": "Draw a local map id:map\nBook a room id:room\n"
+        },
+        {
+          "file": "done.txt",
+          "before": "x 2026-12-25 Wrap the parcel\n",
+          "after": "x 2026-12-25 Wrap the parcel\nx 2026-12-26 File the receipt id:receipt\n"
+        }
+      ]
+    },
+    {
+      "revision": 5,
+      "kind": "edit",
+      "files": [
+        {
+          "file": "reference.txt",
+          "before": "Workshop notes\n",
+          "after": "Workshop notes file:attachments/workshop.txt\n"
+        }
+      ]
+    },
+    {
+      "revision": 6,
+      "kind": "edit",
+      "files": [
+        {
+          "file": "somedaymaybe.txt",
+          "before": "Try pottery\nVisit the planetarium\n",
+          "after": "Visit the planetarium\n"
+        }
+      ]
+    }
+  ],
+  "snapshot": {
+    "collection": {
+      "inbox.txt": "Κλείσε ραντεβού id:greek extra:blue\r\n \t\r\n\r\n",
+      "todo.txt": "Draw a local map id:map\nBook a room id:room\n",
+      "projects.txt": "Publish a guide id:guide +guide\n",
+      "waitingfor.txt": "Wait for a sample @mail\n",
+      "somedaymaybe.txt": "Visit the planetarium\n",
+      "ticklers.txt": "2027-01-01 Check the mailbox\n",
+      "reference.txt": "Workshop notes file:attachments/workshop.txt\n",
+      "horizons.txt": "Learn a new skill\n",
+      "done.txt": "x 2026-12-25 Wrap the parcel\nx 2026-12-26 File the receipt id:receipt\n"
+    },
+    "undo": {
+      "collection": {
+        "inbox.txt": "Κλείσε ραντεβού id:greek extra:blue\r\n \t\r\n\r\n",
+        "todo.txt": "Draw a local map id:map\nBook a room id:room\n",
+        "projects.txt": "Publish a guide id:guide +guide\n",
+        "waitingfor.txt": "Wait for a sample @mail\n",
+        "somedaymaybe.txt": "Try pottery\nVisit the planetarium\n",
+        "ticklers.txt": "2027-01-01 Check the mailbox\n",
+        "reference.txt": "Workshop notes file:attachments/workshop.txt\n",
+        "horizons.txt": "Learn a new skill\n",
+        "done.txt": "x 2026-12-25 Wrap the parcel\nx 2026-12-26 File the receipt id:receipt\n"
+      },
+      "message": "Deleted Try pottery"
+    }
+  },
+  "webdav": {
+    "account": {
+      "endpoint": "https://lists.example.invalid/",
+      "username": "invented-list-user"
+    },
+    "files": {
+      "inbox.txt": {
+        "text": "Κλείσε ραντεβού id:greek extra:blue\r\n \t\r\n\r\n",
+        "etag": "\"original\""
+      },
+      "todo.txt": {
+        "text": "Draw a map id:map\nFile the receipt id:receipt\nBook a room id:room\n",
+        "etag": "\"original\""
+      },
+      "projects.txt": {
+        "text": "Publish a guide id:guide +guide\n",
+        "etag": "\"original\""
+      },
+      "waitingfor.txt": {
+        "text": "Wait for a sample @mail\n",
+        "etag": "\"original\""
+      },
+      "somedaymaybe.txt": {
+        "text": "Try pottery\nVisit the planetarium\n",
+        "etag": "\"original\""
+      },
+      "ticklers.txt": {
+        "text": "2027-01-01 Check the mailbox\n",
+        "etag": "\"original\""
+      },
+      "reference.txt": {
+        "text": "Workshop notes\n",
+        "etag": "\"original\""
+      },
+      "horizons.txt": {
+        "text": "Learn a new skill\n",
+        "etag": "\"original\""
+      },
+      "done.txt": {
+        "text": "x 2026-12-25 Wrap the parcel\n",
+        "etag": "\"original\""
+      }
+    },
+    "lastSync": "2026-12-26T09:00:00.000Z",
+    "conditionalWrites": true,
+    "conflict": {
+      "file": "todo.txt",
+      "base": "Draw a map id:map\nFile the receipt id:receipt\nBook a room id:room\n",
+      "local": "Draw a local map id:map\nFile the receipt id:receipt\nBook a room id:room\n",
+      "server": "Draw a remote map id:map\nFile the receipt id:receipt\nBook a room id:room\n"
+    }
+  },
+  "uploads": [
+    {
+      "id": "00000000-0000-4000-8000-000000000007",
+      "path": "attachments/workshop.txt",
+      "state": "queued"
+    }
+  ],
+  "calendarTransfers": [
+    {
+      "id": "interrupted-move",
+      "direction": "to-calendar",
+      "account": {
+        "endpoint": "https://calendar.example.invalid/",
+        "username": "invented-calendar-user"
+      },
+      "title": "Book a room",
+      "record": {
+        "file": "todo.txt",
+        "raw": "Book a room id:room"
+      },
+      "omitTaskFields": true,
+      "event": {
+        "calendar": "https://calendar.example.invalid/fixture/",
+        "url": "https://calendar.example.invalid/fixture/interrupted-move.ics",
+        "data": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//PlainDo//Calendar//EN\r\nBEGIN:VEVENT\r\nUID:plaindo-beta-event-3\r\nDTSTART;TZID=Europe/Athens:20261226T090000\r\nDTEND;TZID=Europe/Athens:20261226T100000\r\nSUMMARY:Book a room\r\nDTSTAMP:20261226T090000Z\r\nSEQUENCE:1\r\nEND:VEVENT\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Athens\r\nX-LIC-LOCATION:Europe/Athens\r\nLAST-MODIFIED:20261108T123740Z\r\nBEGIN:DAYLIGHT\r\nTZNAME:EEST\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0300\r\nDTSTART:19700329T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZNAME:EET\r\nTZOFFSETFROM:+0300\r\nTZOFFSETTO:+0200\r\nDTSTART:19701025T040000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR"
+      }
+    }
+  ]
+}

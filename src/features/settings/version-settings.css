@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: MIT */
+.version-settings {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(48%);
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-start: var(--space-5);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.version-settings > button { justify-self: end; min-width: 0; max-width: 100%; text-align: center; white-space: normal; }
+.version-settings-button {
+  min-height: 48px;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--field-border);
+  border-radius: 5px;
+  color: var(--text);
+  background: var(--surface);
+}
+.version-settings > button[aria-disabled="true"] { opacity: .6; cursor: default; }
+.version-settings-status { min-height: 1lh; color: var(--muted); font-size: .875em; }
+.version-settings-status [data-available] { color: var(--text-update); }
+.version-settings-status a { color: var(--link); display: inline-block; position: relative; }
+.version-settings:not([data-desktop]) .version-settings-status a::before {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  min-height: 48px;
+  transform: translateY(-50%);
+}
+@container (width < 30em) { .version-settings-status { min-height: 2lh; } }
+@container (width < 19em) { .version-settings-status { min-height: 3lh; } }
+@container (width < 15em) { .version-settings > * { grid-column: 1 / -1; } }
+.desktop-update-progress { border: 0; padding: 0; background: transparent; cursor: default; }
+.version-settings-button svg { margin-inline-start: var(--space-1); vertical-align: -2px; }
+.update-check-settings label { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 48px; cursor: pointer; }
+.update-check-settings span { min-width: 0; font-weight: 600; }
+.update-check-settings input { flex: none; width: 20px; height: 20px; accent-color: var(--checkbox-accent, var(--action)); }
+.desktop-update-check { max-width: 760px; }
+.desktop-update-check input { width: 18px; height: 18px; }
+
+/* A new version: a small dot on the Settings button. */
+.new-version-dot { position: relative; }
+.new-version-dot::after {
+  content: '';
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-update);
+  box-shadow: 0 0 0 2px var(--background);
+}
+.header-settings.new-version-dot::after { inset-block-start: 13px; inset-inline-end: 12px; }
+@media (forced-colors: active) { .new-version-dot::after { background: Highlight; } }

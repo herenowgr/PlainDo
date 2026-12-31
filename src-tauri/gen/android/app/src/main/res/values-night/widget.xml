@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_shadow">@color/widget_shadow_dark</color>
+    <color name="widget_preview_surface">#1D1D21</color>
+    <color name="widget_preview_text">#F2F2F4</color>
+    <color name="widget_preview_muted">#B2B2BC</color>
+    <color name="widget_record_surface">#1D1D21</color>
+    <color name="widget_record_icon">#A9C5FF</color>
+    <color name="widget_record_icon_off">#B2B2BC</color>
+</resources>

@@ -1,0 +1,25 @@
+/* SPDX-License-Identifier: MIT */
+/* Settings → Add-ons on Windows. Rows use the shared preference row. */
+
+.add-on-row strong { color: var(--muted); font-size: .875rem; font-weight: 550; }
+.add-on-row .desktop-secondary-button { justify-content: center; min-width: 138px; margin-inline-start: auto; text-align: center; text-decoration: none; }
+.add-on-row:has(.add-on-toggle) { position: relative; flex-wrap: nowrap; }
+.add-on-row .add-on-toggle { position: static; min-width: 36px; min-height: 36px; justify-content: end; padding-inline: 0; }
+.add-on-toggle::after { content: ""; position: absolute; inset: 0; }
+.add-on-toggle[aria-expanded=true] svg { transform: rotate(90deg); }
+.add-on-more { display: inline-flex; align-items: center; gap: var(--space-2); padding-inline: 0; text-decoration: none; }
+.add-on-details { padding-block-end: var(--space-4); }
+
+.mailcraft-warning { display: flex; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--field-border); border-radius: 8px; }
+.mailcraft-warning svg { flex: none; margin-block-start: 3px; color: var(--text); }
+.mailcraft-warning .telegram-quiet { margin-block-start: var(--space-1); }
+.mailcraft-link { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 0; margin-inline-start: var(--space-1); padding: 0; text-decoration: none; }
+.mailcraft-options { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-block-start: var(--space-2); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3); border: 1px solid var(--field-edge); border-radius: 8px; background: var(--field); }
+.mailcraft-options code { overflow-wrap: anywhere; }
+.mailcraft-options button { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); }
+.mailcraft-shortcut { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.mailcraft-shortcut > div { overflow-wrap: anywhere; min-width: 0; }
+.mailcraft-shortcut > button { flex: none; }
+.mailcraft-keys { display: flex; flex: none; gap: var(--space-1); }
+.mailcraft-keys kbd { padding: var(--space-1) var(--space-2); border: 1px solid var(--field-border); border-radius: 6px; font: inherit; font-size: .875rem; }
+.mailcraft-shortcut-field { width: 230px; min-height: 36px; padding: var(--space-1) var(--space-2); border: 1px solid var(--field-edge); border-radius: 6px; color: var(--text); background: var(--field); text-align: center; }

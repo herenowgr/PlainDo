@@ -1,0 +1,44 @@
+/* SPDX-License-Identifier: MIT */
+.list-link.settings-row-trigger { padding: 0; }
+.settings-row, .settings-row-value {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.settings-row { width: 100%; min-height: 56px; padding-block: var(--space-1); text-align: start; }
+.desktop-frame .settings-row { min-height: 48px; }
+.settings-row:has(.settings-row-value) { flex-wrap: wrap; }
+.settings-row:has(.settings-row-value) > span:first-child { flex: 1 1 min-content; overflow-wrap: break-word; }
+.settings-row-value { margin-inline-start: auto; color: var(--muted); text-align: end; }
+.settings-row-value svg, .settings-row > input { flex: none; }
+.settings-row-value svg { translate: calc(100% / 3) 0; }
+.settings-row > input { margin: 0; }
+.settings-row :where(small) { display: block; }
+
+/* Immediate preferences share one switch. Confirmations and multiple selections keep native checkboxes. */
+:root input[type="checkbox"][role="switch"] {
+  flex: none;
+  appearance: none;
+  width: 38px;
+  min-width: 38px;
+  height: 22px;
+  min-height: 22px;
+  margin: 0;
+  padding: calc(var(--space-1) / 2);
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+input[role="switch"]::before { content: ''; display: block; width: 16px; height: 16px; background: currentColor; border-radius: 50%; }
+:root input[type="checkbox"][role="switch"]:checked { background: var(--link); color: var(--surface); }
+input[role="switch"]:checked::before { margin-inline-start: auto; }
+:root input[type="checkbox"][role="switch"]:disabled { cursor: default; opacity: .6; }
+@media (forced-colors: active) {
+  :root input[type="checkbox"][role="switch"] { appearance: auto; }
+  input[role="switch"]::before { display: none; }
+}

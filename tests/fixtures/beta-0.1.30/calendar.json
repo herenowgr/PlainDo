@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "revision": 1,
+  "accounts": [
+    {
+      "calendars": [],
+      "resources": [],
+      "changes": [
+        {
+          "calendar": "https://calendar.example.invalid/fixture/",
+          "url": "https://calendar.example.invalid/fixture/pending-one.ics",
+          "base": null,
+          "data": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//PlainDo//Calendar//EN\r\nBEGIN:VEVENT\r\nUID:plaindo-beta-event-1\r\nDTSTART;TZID=Europe/Athens:20261226T090000\r\nDTEND;TZID=Europe/Athens:20261226T100000\r\nSUMMARY:Κάνε μια βόλτα\r\nDTSTAMP:20261226T090000Z\r\nSEQUENCE:1\r\nEND:VEVENT\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Athens\r\nX-LIC-LOCATION:Europe/Athens\r\nLAST-MODIFIED:20261108T123740Z\r\nBEGIN:DAYLIGHT\r\nTZNAME:EEST\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0300\r\nDTSTART:19700329T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZNAME:EET\r\nTZOFFSETFROM:+0300\r\nTZOFFSETTO:+0200\r\nDTSTART:19701025T040000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR"
+        },
+        {
+          "calendar": "https://calendar.example.invalid/fixture/",
+          "url": "https://calendar.example.invalid/fixture/pending-two.ics",
+          "base": null,
+          "data": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//PlainDo//Calendar//EN\r\nBEGIN:VEVENT\r\nUID:plaindo-beta-event-2\r\nDTSTART;TZID=Europe/Athens:20261226T090000\r\nDTEND;TZID=Europe/Athens:20261226T100000\r\nSUMMARY:Check the greenhouse\r\nDTSTAMP:20261226T090000Z\r\nSEQUENCE:1\r\nEND:VEVENT\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Athens\r\nX-LIC-LOCATION:Europe/Athens\r\nLAST-MODIFIED:20261108T123740Z\r\nBEGIN:DAYLIGHT\r\nTZNAME:EEST\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0300\r\nDTSTART:19700329T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZNAME:EET\r\nTZOFFSETFROM:+0300\r\nTZOFFSETTO:+0200\r\nDTSTART:19701025T040000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR"
+        }
+      ],
+      "endpoint": "https://calendar.example.invalid/",
+      "username": "invented-calendar-user",
+      "cacheRevision": 1
+    }
+  ]
+}
