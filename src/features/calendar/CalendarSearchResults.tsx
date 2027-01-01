@@ -51,7 +51,7 @@ export function CalendarSearchResults({ account, sync, rows, query, fallbackFocu
 
   return <section aria-labelledby="calendar-search-heading">
     <h2 id="calendar-search-heading">Calendar</h2>
-    {!rows.length ? <p className="empty" role={state === 'loading' ? 'status' : undefined}>{noResults}</p> :
+    {!rows.length ? <p className="empty" role={state === 'ready' ? undefined : 'status'}>{noResults}</p> :
       <ul className="records calendar-event-list">
         {rows.map(({ event, calendar }) => {
           const color = calendarDisplayColor(calendar);

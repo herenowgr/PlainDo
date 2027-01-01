@@ -142,7 +142,7 @@ input[type="date"]:focus-within,
   gap: 0;
 }
 
-.workspace:has(#capture-form) {
+.workspace:has(#capture-form, #shared-capture) {
   height: min(var(--workspace-height, 100dvh), var(--app-ime-available-height, 100dvh));
 }
 

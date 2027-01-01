@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import type { MouseEvent, PointerEvent, RefObject } from 'react';
 
 const directionThreshold = 12;
@@ -9,7 +10,7 @@ const flick = 0.3;
 /** Stiffness of the settling motion, per millisecond. It stops without a bounce. */
 const pull = 0.018;
 type Mode = 'day' | 'week' | 'month';
-type Swipe = { id: number; x: number; y: number; from: number; mode: Mode; sliding: boolean; moved: boolean; trail: [time: number, x: number][] };
+type Swipe = { id: number; x: number; y: number; from: number; width: number; mode: Mode; sliding: boolean; moved: boolean; trail: [time: number, x: number][] };
 
 const reducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
@@ -38,7 +39,7 @@ export function settlingOffset(from: number, speed: number, elapsed: number): nu
 
 /**
  * The current period and its two neighbors sit side by side in `pages`, and follow the finger.
- * A period changes as soon as the finger lifts, and the motion continues from where the pages are.
+ * Settle the existing pages before React expands the next range of events.
  */
 export function useCalendarPeriodSwipe(
   dialog: RefObject<HTMLDialogElement | null>,
@@ -48,9 +49,7 @@ export function useCalendarPeriodSwipe(
   const swipe = useRef<Swipe>(undefined);
   const suppressClick = useRef(false);
   const offset = useRef(0);
-  const frame = useRef(0);
-  const shown = useRef(period);
-  const leaving = useRef<{ amount: number; speed: number }>(undefined);
+  const motion = useRef<{ frame: number; amount: number }>(undefined);
   const ownsTouch = useEffectEvent(isTouchRescheduling);
 
   // The next page starts one gap after the current one.
@@ -58,23 +57,41 @@ export function useCalendarPeriodSwipe(
 
   function place(x: number) {
     offset.current = x;
-    // Keep the gesture precise, but paint text on whole device pixels.
-    const painted = devicePixel(x);
-    if (pages.current) pages.current.style.transform = painted ? `translate3d(${painted}px, 0, 0)` : '';
+    if (pages.current) pages.current.style.transform = x ? `translate3d(${devicePixel(x)}px, 0, 0)` : '';
   }
 
-  function settle(speed: number) {
-    cancelAnimationFrame(frame.current);
-    frame.current = 0;
-    if (!offset.current || reducedMotion()) { place(0); return; }
-    const from = offset.current;
+  function stopMotion() {
+    if (motion.current) cancelAnimationFrame(motion.current.frame);
+    motion.current = undefined;
+  }
+
+  function takeOver(width: number) {
+    if (!motion.current || !pages.current) return false;
+    const { amount } = motion.current;
+    const x = devicePixel(offset.current);
+    stopMotion();
+    // Keep the page already selected by the previous flick under the finger.
+    if (amount) flushSync(() => navigate(amount));
+    place(x + amount * width);
+    return true;
+  }
+
+  function settle(speed: number, amount = 0, width = 0) {
+    const target = -amount * width;
+    const from = offset.current - target;
     const started = performance.now();
     const move = (now: number) => {
       const x = settlingOffset(from, speed, Math.max(0, now - started));
-      place(x ?? 0);
-      frame.current = x === undefined ? 0 : requestAnimationFrame(move);
+      place(target + (x ?? 0));
+      if (x === undefined) {
+        motion.current = undefined;
+        if (amount) navigate(amount);
+      } else motion.current = { frame: requestAnimationFrame(move), amount };
     };
-    frame.current = requestAnimationFrame(move);
+    if (!from || reducedMotion()) {
+      place(0);
+      if (amount) navigate(amount);
+    } else motion.current = { frame: requestAnimationFrame(move), amount };
   }
 
   /** The neighbors open at the same hours as the week on screen. */
@@ -84,23 +101,11 @@ export function useCalendarPeriodSwipe(
     if (current) for (const element of hours) if (element !== current) element.scrollTop = current.scrollTop;
   }
 
-  function slide(amount: number, speed = 0) {
-    leaving.current = { amount, speed };
-    navigate(amount);
-  }
-
   useLayoutEffect(() => {
-    if (shown.current === period) return;
-    shown.current = period;
-    const change = leaving.current;
-    leaving.current = undefined;
-    const width = step();
-    // The page that was current is now a neighbor: keep it where the eye left it.
-    place(change ? Math.max(-width, Math.min(width, devicePixel(offset.current) + change.amount * width)) : 0);
-    settle(change?.speed ?? 0);
-  });
-
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+    place(0);
+    swipe.current = undefined;
+    return stopMotion;
+  }, [mode, period]);
 
   useEffect(() => {
     const surface = dialog.current;
@@ -136,7 +141,7 @@ export function useCalendarPeriodSwipe(
       alignHours();
     }
     start.trail = [...start.trail.filter(([time]) => event.timeStamp - time < 100), [event.timeStamp, event.clientX]];
-    const width = step();
+    const { width } = start;
     const x = Math.max(-width, Math.min(width, start.from + event.clientX - start.x));
     if (x !== offset.current) { start.moved = true; place(x); }
     return start;
@@ -144,7 +149,12 @@ export function useCalendarPeriodSwipe(
 
   return {
     pages,
-    slide: (amount: number) => { alignHours(); slide(amount); },
+    slide: (amount: number) => {
+      const width = step();
+      takeOver(width);
+      alignHours();
+      settle(0, amount, width);
+    },
     handlers: {
       onPointerDown(event: PointerEvent<HTMLDialogElement>) {
         suppressClick.current = false;
@@ -154,11 +164,10 @@ export function useCalendarPeriodSwipe(
         if (!(target instanceof Element) || target.closest('dialog') !== currentTarget ||
             (target !== currentTarget && !target.closest('.calendar-pages'))) return;
         // A touch stops a page that is still moving, and does not open what is under it.
-        const moving = !!frame.current;
-        cancelAnimationFrame(frame.current);
-        frame.current = 0;
+        const width = step();
+        const moving = takeOver(width);
         suppressClick.current = moving;
-        swipe.current = { id: pointerId, x: clientX, y: clientY, from: offset.current, mode, sliding: moving, moved: false,
+        swipe.current = { id: pointerId, x: clientX, y: clientY, from: offset.current, width, mode, sliding: moving, moved: false,
           trail: [[timeStamp, clientX]] };
       },
       onPointerMove(event: PointerEvent<HTMLDialogElement>) { track(event); },
@@ -169,9 +178,8 @@ export function useCalendarPeriodSwipe(
         suppressClick.current = true;
         const [time, x] = start.trail[0];
         const speed = event.timeStamp > time ? (event.clientX - x) / (event.timeStamp - time) : 0;
-        const amount = start.moved ? releasedPeriod(offset.current, speed, step()) : 0;
-        if (amount) slide(amount, speed);
-        else settle(speed);
+        const amount = start.moved ? releasedPeriod(offset.current, speed, start.width) : 0;
+        settle(speed, amount, start.width);
       },
       onPointerCancel(event: PointerEvent<HTMLDialogElement>) {
         if (event.pointerId !== swipe.current?.id) return;

@@ -264,6 +264,13 @@ class MainActivity : TauriActivity() {
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
+    if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
+      intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+      // The launcher reused our single task. Resuming from Recents must keep the current page.
+      shortcut.set("launcher")
+      if (appLock.locked) publishAppLock() else signalEntries()
+      return
+    }
     openEntry(intent)
   }
 

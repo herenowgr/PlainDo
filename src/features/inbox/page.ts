@@ -26,7 +26,7 @@ type SearchPage = { kind: 'search'; from: ReturnType<typeof list> | ContextPage 
 
 export type QueryPage = SearchPage | ContextPage | { kind: 'views'; id?: string; editing?: boolean; filters?: ViewFilters; origin?: SearchPage | ContextPage | ReturnType<typeof list> };
 
-type CalendarPage = { kind: 'calendarShortcut'; back?: Page; connectOnOpen?: boolean; range?: CalendarRange; event?: CalendarOccurrence };
+type CalendarPage = { kind: 'calendarShortcut'; back?: Page; launcher?: true; connectOnOpen?: boolean; range?: CalendarRange; event?: CalendarOccurrence };
 
 export type ListScreen = { kind: 'list'; name: ListPage; backTo?: ListPage; subset?: OverviewSubset; projectArea?: { id: string; from: ProjectPage } };
 

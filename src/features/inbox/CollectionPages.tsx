@@ -191,7 +191,7 @@ export function CalendarPage({ model }: { model: CollectionShell['calendarPage']
       : <section className="query-screen">
         <button type="button" className="text-button"
           onClick={() => navigate(shownCalendar.back ?? list('Home'))}>
-          <ArrowLeft aria-hidden size={18} /> {shownCalendar.back ? 'Weekly Review' : 'Home'}
+          <ArrowLeft aria-hidden size={18} /> {shownCalendar.launcher ? 'Back' : shownCalendar.back ? 'Weekly Review' : 'Home'}
         </button>
         <h1>Calendar</h1>
         <p>Calendar is unavailable in the test collection.</p>

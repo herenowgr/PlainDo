@@ -1576,6 +1576,50 @@ test('Android reminder shows a non-local zone above the dates without opening Mo
   await zone.waitFor({ state: 'detached' });
 });
 
+for (const state of ['loading', 'offline']) {
+  test('Android Search avoids a false zero while Calendar is ' + state, async t => {
+    const page = await openDraft(t, 'android', { native: true, calendarHome: 'widget', calendarStatus: state });
+    await button(page, 'Search').first().click();
+    await page.getByRole('searchbox').fill('Missing event');
+    await page.getByRole('status').filter({ hasText: state === 'loading'
+      ? 'Opening saved calendar events' : 'No events from visible calendars are available on this device.' }).waitFor();
+    assert.equal(await page.getByText('No matching records.').count(), 0);
+    await page.getByRole('searchbox').fill('Fixture task');
+    await page.getByText('Fixture task', { exact: true }).first().waitFor();
+    await page.getByText('1 result', { exact: true }).waitFor();
+  });
+}
+
+for (const warm of [false, true]) {
+  test('Android launcher restores ' + (warm ? 'Inbox' : 'Home') + ' after the Calendar shortcut', async t => {
+    const page = await openDraft(t, 'android', { native: true, calendarHome: 'widget', shortcut: warm ? undefined : 'calendar' });
+    if (warm) {
+      await page.locator('[data-home-list="inbox.txt"]').click();
+      await page.getByText('Fixture task', { exact: true }).first().waitFor();
+      await page.evaluate(() => window.sendShortcut('calendar'));
+    }
+    const calendar = page.locator('.calendar-workspace[open]');
+    await calendar.waitFor();
+    await page.evaluate(() => window.sendShortcut('launcher'));
+    await calendar.waitFor({ state: 'detached' });
+    if (warm) await page.getByText('Fixture task', { exact: true }).first().waitFor();
+    else await page.locator('[data-home-list="inbox.txt"]').waitFor();
+  });
+}
+
+test('Android launcher preserves an event draft from a Calendar shortcut', async t => {
+  const page = await openDraft(t, 'android', { native: true, calendarHome: 'widget', shortcut: 'calendar' });
+  await button(page, 'New event').click();
+  const title = page.locator('.calendar-event-editor').getByLabel('Title');
+  await title.fill('Preserve this event');
+  await page.evaluate(() => window.sendShortcut('launcher'));
+  await title.press('End');
+  assert.equal(await title.inputValue(), 'Preserve this event');
+  await button(page.locator('.calendar-event-editor'), 'Cancel').click();
+  await button(page.getByRole('dialog', { name: 'Discard changes?' }), 'Discard').click();
+  await page.locator('[data-home-list="inbox.txt"]').waitFor();
+});
+
 test('Android Calendar shortcut waits for a written New Item before leaving Inbox', async t => {
   const page = await openDraft(t, 'android', { native: true, calendarHome: 'widget' });
   await page.locator('[data-home-list="inbox.txt"]').click();
@@ -1626,7 +1670,14 @@ test('Android month handoff stays within half a device pixel at fractional width
       const x = side === 1 ? 330 : 50;
       touch('pointerdown', x);
       touch('pointermove', x - side * 240);
-      const before = incoming.getBoundingClientRect().left;
+      const release = incoming.getBoundingClientRect().left;
+      // Step past a delayed frame. The old page must still be mounted when motion starts.
+      const request = window.requestAnimationFrame;
+      let move;
+      window.requestAnimationFrame = fn => { move = fn; return 0; };
+      try { touch('pointerup', x - side * 240); }
+      finally { window.requestAnimationFrame = request; }
+      const start = incoming.getBoundingClientRect().left;
       const shifted = new Promise(resolve => {
         const observer = new MutationObserver(() => {
           observer.disconnect();
@@ -1634,8 +1685,9 @@ test('Android month handoff stays within half a device pixel at fractional width
         });
         observer.observe(incoming, { attributes: true, attributeFilter: ['data-side'] });
       });
-      touch('pointerup', x - side * 240);
-      return Math.abs(await shifted - before) * devicePixelRatio;
+      move(performance.now() + 1000);
+      const before = incoming.getBoundingClientRect().left;
+      return Math.max(Math.abs(start - release), Math.abs(await shifted - before)) * devicePixelRatio;
     }, side);
     assert.ok(jump <= .55, 'Handoff jumped ' + jump + ' device pixels');
     await page.waitForFunction(() => !document.querySelector('.calendar-pages-track').style.transform);
@@ -1643,6 +1695,41 @@ test('Android month handoff stays within half a device pixel at fractional width
 });
 
 for (const view of ['day', 'week', 'month']) {
+  test('Android ' + view + ' takes over a slide in place and reverses with reduced motion', async t => {
+    const page = await openDraft(t, 'android', { native: true, calendarHome: true });
+    await page.setViewportSize({ width: 390, height: 840 });
+    await page.evaluate(view => {
+      Object.defineProperty(navigator, 'userAgent', { value: 'Android' });
+      localStorage.setItem('plaindo.calendarView', view);
+    }, view);
+    await page.locator('.calendar-home .list-link').first().click();
+    const track = page.locator('.calendar-pages-track');
+    const title = await page.locator('#calendar-view-title').innerText();
+    const delta = await track.evaluate(async el => {
+      const touch = (type, x) => el.dispatchEvent(new PointerEvent(type, {
+        clientX: x, clientY: 345, pointerId: 31, pointerType: 'touch', isPrimary: true, bubbles: true,
+      }));
+      const incoming = el.querySelector('[data-side="1"]');
+      touch('pointerdown', 320);
+      touch('pointermove', 70);
+      touch('pointerup', 70);
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const before = incoming.getBoundingClientRect().left;
+      touch('pointerdown', 40);
+      const after = incoming.getBoundingClientRect().left;
+      touch('pointermove', 310);
+      return Math.abs(before - after) * devicePixelRatio;
+    });
+    assert.ok(delta <= .55, 'New touch jumped ' + delta + ' device pixels');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await track.evaluate(el => el.dispatchEvent(new PointerEvent('pointerup', {
+      clientX: 310, clientY: 345, pointerId: 31, pointerType: 'touch', isPrimary: true, bubbles: true,
+    })));
+    assert.equal(await track.evaluate(el => el.style.transform), '');
+    assert.equal(await page.locator('#calendar-view-title').innerText(), title);
+  });
+
   test('Android ' + view + ' follows a batched first move and cancels in place', async t => {
     const page = await openDraft(t, 'android', { native: true, calendarHome: true });
     await page.setViewportSize({ width: 390, height: 840 });
@@ -1657,15 +1744,18 @@ for (const view of ['day', 'week', 'month']) {
         clientX: x, clientY: 345, pointerId: 22, pointerType: 'touch', isPrimary: true, bubbles: true,
       }));
       const offset = () => new DOMMatrix(getComputedStyle(el).transform).m41;
+      let reads = 0;
+      const measure = el.getBoundingClientRect.bind(el);
+      el.getBoundingClientRect = () => { reads++; return measure(); };
       touch('pointerdown', 350);
       touch('pointermove', 244.65); // Render on a physical pixel even with fractional touch coordinates.
       const first = offset();
       touch('pointermove', 160);
       const second = offset();
       touch('pointercancel', 160);
-      return [first, second];
+      return [first, second, reads];
     });
-    assert.deepEqual(offsets, [-93, -178]);
+    assert.deepEqual(offsets, [-93, -178, 1]);
     await page.waitForFunction(() => new DOMMatrix(getComputedStyle(document.querySelector('.calendar-pages-track')).transform).m41 === 0);
   });
 }
@@ -1931,6 +2021,20 @@ test('QA-AND-01 Android Back asks before discarding a calendar move draft', asyn
   await page.evaluate(() => window.plainDoBack());
   await button(page, 'Calendar').waitFor();
   assert.equal(await question(page).count(), 0);
+});
+
+test('Android keeps shared item actions above the keyboard', async t => {
+  const page = await openDraft(t, 'android', { native: true, share: true });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.getByRole('textbox', { name: 'Description' }).fill('Edited share');
+  const keyboard = await page.addStyleTag({ content: ':root { --app-safe-top: 40px; --app-ime-available-height: 440px; }' });
+  for (const label of ['Discard', 'Save to Inbox']) {
+    const box = await button(page, label).boundingBox();
+    assert.ok(box.y >= 40 && box.y + box.height <= 440);
+  }
+  await keyboard.evaluate(el => el.remove());
+  const save = await button(page, 'Save to Inbox').boundingBox();
+  assert.ok(save.y > 440 && save.y + save.height <= 800);
 });
 
 test('QA-AND-02 Back keeps the shared description and destination until discard', async t => {

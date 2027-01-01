@@ -13,7 +13,7 @@ export type SharedDraft = {
   id: string; text: string; files: StagedAttachment[]; unavailable: number; textTruncated: boolean;
   subject?: string;
 };
-export type AndroidShortcut = 'new' | 'next' | 'calendar' | 'search' | 'record' |
+export type AndroidShortcut = 'new' | 'next' | 'calendar' | 'launcher' | 'search' | 'record' |
   // Opened from the home screen widgets.
   'write' | 'inbox' | 'overdue' | 'projects' | 'followUps' | 'review' | `view:${string}`;
 export const androidEntries = () => native<{ drafts: SharedDraft[]; shortcut?: AndroidShortcut; problem?: string }>({ action: 'share_entries' });

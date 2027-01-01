@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 import { isAndroidCalendarAddress, matchesAndroidWrite } from '../calendar/androidEvents.ts';
-import { removeTransferredRecord } from '../application/calendarTransfers.ts';
+import { hasOtherCalendarItems, removeTransferredRecord } from '../application/calendarTransfers.ts';
 import { projectCalendarLinkAddition } from '../application/projectCalendarIdentity.ts';
 import { createLinkAddition } from '../application/projectCalendarLinks.ts';
 import { calendarCollectionKey, canWriteCalendar } from '../calendar/calendars.ts';
 import type { CalendarAccount } from '../calendar/calendars.ts';
-import { calendarOccurrences, calendarSearchEntries, offsetDays } from '../calendar/events.ts';
+import { calendarOccurrences, calendarSearchEntries, offsetDays, parseCalendar } from '../calendar/events.ts';
 import type { EventResource } from '../calendar/events.ts';
 import { sameTransferAccount } from '../core/models/calendarTransfer.ts';
 import type { CalendarTransfer, TransferLinkOperation } from '../core/models/calendarTransfer.ts';
@@ -85,6 +85,9 @@ async function advanceTransfer(
   const journal = await store.read();
   if (!journal?.webdav || !journal.calendarTransfers?.some(({ id }) => id === transfer.id)) return;
   const { event, record, id } = transfer;
+  if (transfer.direction === 'to-list' && hasOtherCalendarItems(parseCalendar(event.data))) {
+    throw new Error('This calendar file contains other items. Choose “Stop transfer and keep copies” to preserve both entries.');
+  }
   const projects = projectLinkService(transfer, projectLinks);
   // A transfer already started finishes even if its calendar was hidden meanwhile.
   if (!calendar.account.calendars.some((entry) =>

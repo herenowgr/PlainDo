@@ -481,7 +481,7 @@ test('BF-40: skips the calendar download while the collection version is unchang
 test('CalDAV deltas page, multiget only changed events, and commit their token with data and deletions', async () => {
   const f = fixture();
   const profile = { calendars: account.calendars.slice(0, 1) };
-  const good = (id) => data(id, id).replace('END:VEVENT', 'DTSTART:20261214T100000Z\r\nEND:VEVENT');
+  const good = (id) => data(id, id);
   const a = calendarEventUrl(personal, 'a');
   const b = calendarEventUrl(personal, 'b');
   const c = calendarEventUrl(personal, 'c');
@@ -554,7 +554,7 @@ test('CalDAV deltas page, multiget only changed events, and commit their token w
 
 test('a malformed REPORT entry retains its last valid copy and leaves the token eligible for retry', async () => {
   const f = fixture();
-  const good = (id) => data(id, id).replace('END:VEVENT', 'DTSTART:20261214T100000Z\r\nEND:VEVENT').replaceAll('\r\n', '\n');
+  const good = (id) => data(id, id).replaceAll('\r\n', '\n');
   const saved = { calendar: personal, url: calendarEventUrl(personal, 'first'), data: good('first') };
   await f.store.update((cache) => ({ ...cache, calendars: [personal], resources: [saved] }));
   const escapeXml = (value) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;');

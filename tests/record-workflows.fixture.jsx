@@ -157,7 +157,7 @@ window.showConflict = async ({ access = 'writable', busy = false, missing = fals
   flushSync(() => root.render(<><CalendarSyncStatus compact sync={{ ...sync, cache: { changes: [{}] } }} /><CalendarConflicts account={account} sync={sync} /></>));
 };
 
-window.openDraftCollection = async ({ native, inbox = 'Fixture task', share, readOnly, calendarHome, missingCalendar, shortcut, reminder, eventZone, calendars, strip, launcher }) => {
+window.openDraftCollection = async ({ native, inbox = 'Fixture task', share, readOnly, calendarHome, missingCalendar, calendarStatus, shortcut, reminder, eventZone, calendars, strip, launcher }) => {
   const { CollectionPreview } = await import('../src/features/inbox/PreviewApp.tsx');
   const { CalendarContext } = await import('../src/features/calendar/CalendarContext.tsx');
   const url = 'https://calendar.example.test/main/';
@@ -244,6 +244,11 @@ window.openDraftCollection = async ({ native, inbox = 'Fixture task', share, rea
       ready: true, busy: !!strip?.busy, error: strip?.offline ? 'Offline' : '', deletions: [],
     };
     if (strip) sync.cache = { calendars: account.calendars.map(c => c.url), resources: events, changes: [] };
+    if (calendarStatus) {
+      sync.cache = { calendars: [], resources: [], changes: [] };
+      sync.ready = calendarStatus !== 'loading';
+      sync.error = calendarStatus === 'offline' ? 'Offline' : '';
+    }
     const source = { key: 'caldav:fixture', account, sync };
     if (strip) window.replaceCalendarAccount = () => {
       setEvents(events.map(item => ({ ...item, data: item.data.replace('SUMMARY:', 'SUMMARY:New ') })));

@@ -169,7 +169,7 @@ This is the open [GTD.txt](https://github.com/herenowgr/GTD.txt) format. It buil
 ## Technical details
 
 - **App:** React 19, TypeScript and Vite, packaged with [Tauri 2](https://tauri.app/).
-- **Rules and sync:** [PlainDo Core v0.1.14](https://github.com/herenowgr/PlainDo-core/releases/tag/v0.1.14) for GTD.txt, WebDAV and CalDAV.
+- **Rules and sync:** [PlainDo Core v0.1.15](https://github.com/herenowgr/PlainDo-core/releases/tag/v0.1.15) for GTD.txt, WebDAV and CalDAV.
 - **Safe saves:** every change is first written to a local journal, a Rust crate in `src-tauri/journal`, so an interrupted save can continue.
 - **Android:** Kotlin plugins connect to servers and read the device folder and calendars. Servers need HTTPS with a certificate that Android trusts.
 - **Windows:** WebView2. Quick Capture and calendar alerts work while PlainDo is running.

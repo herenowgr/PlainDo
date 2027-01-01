@@ -326,7 +326,12 @@ export function useCollectionShell({
     onShortcut: (shortcut, from, voice) => {
       if (shortcut.name === 'new') navigate({ kind: 'capture', from: shortcut.initial && startupScreen === 'nextActions' ? 'Home' : from.name });
       if (shortcut.name === 'next') navigate(list('Next Actions'));
-      if (shortcut.name === 'calendar') navigate({ kind: 'calendarShortcut' });
+      if (shortcut.name === 'calendar' && page.kind !== 'calendarShortcut') {
+        navigate({ kind: 'calendarShortcut', launcher: true, back: page.kind === 'capture' ? from : page });
+      }
+      if (shortcut.name === 'launcher' && page.kind === 'calendarShortcut' && page.launcher) {
+        navigate(page.back ?? from);
+      }
       if (shortcut.name === 'record') void voice.startFromEntry();
       if (shortcut.name === 'search') navigate({ kind: 'search', from });
       if (shortcut.name === 'write') navigate({ kind: 'capture', from: 'Home' });

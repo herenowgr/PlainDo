@@ -35,11 +35,17 @@ export function listDraftForEvent(event: CalendarOccurrence) {
   return description + event.title.slice(mail.title.length);
 }
 
+/** CalDAV removes the entire resource, including any tasks or journals in the same file. */
+export function hasOtherCalendarItems(root: ReturnType<typeof parseCalendar>) {
+  return root.getAllSubcomponents().some(({ name }) => name !== 'vevent' && name !== 'vtimezone');
+}
+
 export function canMoveEventToList(event: CalendarOccurrence) {
   const { source } = event;
   if (!event.writable || !isStrongEtag(source.etag) || source.pending || source.conflicted || source.transferring ||
       (event.recurring && !event.recurrence)) return false;
-  return parseCalendar(source.data).getAllSubcomponents('vevent').every((entry) => !entry.hasProperty('organizer'));
+  const root = parseCalendar(source.data);
+  return !hasOtherCalendarItems(root) && root.getAllSubcomponents('vevent').every((entry) => !entry.hasProperty('organizer'));
 }
 
 const descriptionFields = new Set([

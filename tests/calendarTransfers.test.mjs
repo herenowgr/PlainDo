@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
-import { beginMoveToCalendar, beginMoveToList, calendarMoveListDestinations, eventListFieldLoss, listDraftForEvent, transferableRecord,
+import { cancelCollectionTransfer } from '../src/application/collectionSync.ts';
+import { beginMoveToCalendar, beginMoveToList, calendarMoveListDestinations, canMoveEventToList, eventListFieldLoss, listDraftForEvent, transferableRecord,
   transferListDestinations } from '../src/application/calendarTransfers.ts';
 import { draftRecordLine } from '../src/application/recordEditor.ts';
 import { mailReference } from '../src/application/mailReference.ts';
@@ -19,6 +20,44 @@ import { openDavJournal } from '../src/sync/webdav/openCollection.ts';
 import { syncCollection } from '../src/sync/webdav/sync.ts';
 
 import { account, collection, day, inbox, fixture, memoryJournal, projectService } from './calendarTransferFixture.mjs';
+
+for (const kind of ['VTODO', 'VJOURNAL', 'VFREEBUSY']) {
+  test('a ' + kind + ' sharing the event file prevents a move before the list changes', async () => {
+    const f = await fixture();
+    const event = f.addEvent('event');
+    const data = event.source.data.replace('END:VCALENDAR',
+      ['BEGIN:' + kind, 'UID:second', 'SUMMARY:Keep this', 'END:' + kind, 'END:VCALENDAR'].join('\r\n'));
+    const mixed = { ...event, source: { ...event.source, data } };
+    const before = await f.store.read();
+    assert.equal(canMoveEventToList(mixed), false);
+    assert.throws(() => beginMoveToList(before, account, mixed, 'incoming', 'reference.txt', 'Keep this', {}, [], true),
+      /standalone event/);
+    assert.deepEqual(await f.store.read(), before);
+    assert.deepEqual(f.writes, []);
+  });
+}
+
+test('a legacy move with a mixed calendar source can stop without deleting either copy', async () => {
+  const f = await fixture();
+  const event = f.addEvent('event');
+  await f.save(journal => beginMoveToList(journal, account, event, 'incoming', 'reference.txt', 'Listed', {}, [], true));
+  await f.sync();
+  const data = event.source.data.replace('END:VCALENDAR',
+    'BEGIN:VTODO\r\nUID:second\r\nSUMMARY:Keep this\r\nEND:VTODO\r\nEND:VCALENDAR');
+  f.remoteEvents.set(event.source.url, { ...event.source, data });
+  const doc = await f.store.read();
+  const [move] = doc.calendarTransfers;
+  const legacy = { ...move, event: { ...move.event, data }, removing: true };
+  await f.store.compareAndWrite(doc.revision, { ...doc, calendarTransfers: [legacy] });
+  const [problem] = await f.advance();
+  assert.match(problem, /Stop transfer and keep copies/);
+  await cancelCollectionTransfer({ store: f.store, receive() {}, calendarSide: () => undefined }, move.id,
+    { cancelled() {}, failed(error) { throw error; }, finished() {} });
+  assert.equal((await f.store.read()).calendarTransfers.length, 0);
+  assert.match(f.files['reference.txt'].text, /Listed/);
+  assert.equal(f.remoteEvents.get(event.source.url).data, data);
+  assert.deepEqual(f.writes, ['list:reference.txt']);
+});
 
 test('returning a captured email keeps Calendar details and the exact message reference', () => {
   const suffix = ' — Open in Thunderbird (mid:a%2Bb@example.org)';

@@ -70,8 +70,8 @@ export function SearchScreen({ records, filters, matchRecords, source, onSource,
     ? { account, sync: calendar.sync } : undefined;
   const calendarResults = searchCalendar &&
     <CalendarSearchResults {...searchCalendar} rows={events} query={query} fallbackFocus={() => search.current?.focus()} />;
-  const noDesktopMatches = rows.length === 0 && events.length === 0 &&
-    (!searchCalendar || calendarSearchState(searchCalendar.account, searchCalendar.sync) === 'ready');
+  const count = rows.length + events.length;
+  const calendarReady = !searchCalendar || calendarSearchState(searchCalendar.account, searchCalendar.sync) === 'ready';
   if (isDesktop) return <section className="query-screen desktop-search">
     <BackButton data-android-back onClick={onBack} />
     <h1>Search</h1>
@@ -91,7 +91,7 @@ export function SearchScreen({ records, filters, matchRecords, source, onSource,
       </label>
       <button type="submit" className="primary">Search</button>
     </form>
-    {hasQuery && (noDesktopMatches
+    {hasQuery && (!count && calendarReady
       ? <p role="status" className="desktop-search-empty">No matching items.</p>
       : <>{groups}{calendarResults}</>)}
   </section>;
@@ -117,8 +117,8 @@ export function SearchScreen({ records, filters, matchRecords, source, onSource,
         {selectedSource !== 'calendar' && <button type="button" className="text-button" onClick={onSaveView}>Save as new view</button>}
         <button type="button" className="text-button" onClick={() => { onChange({}); onSource('all'); }}>Clear search and filters</button>
       </div>
-      <p className="view-result-count" role="status">{searching ? resultCount(rows.length + events.length)
-        : selectedSource === 'calendar' ? 'Enter a search term.' : 'Enter a search term or apply a filter.'}</p>
+      {(count > 0 || calendarReady) && <p className="view-result-count" role="status">{searching ? resultCount(count)
+        : selectedSource === 'calendar' ? 'Enter a search term.' : 'Enter a search term or apply a filter.'}</p>}
       {groups}
       {calendarResults}
     </section>
